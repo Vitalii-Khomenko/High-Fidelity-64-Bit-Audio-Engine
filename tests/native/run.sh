@@ -67,11 +67,21 @@ tp_libs="$cache/libopusfile.a $cache/libopus.a $cache/libvorbis.a $cache/libogg.
 san="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
 flags="-std=c++17 -O1 -g -pthread -DHIFI_MEDIACODEC=1 -Itests/native/stubs -Isrc $tp_inc"
 cc -O1 -g $san -c src/third_party/sonic/sonic.c -o "$work/sonic.o"
-c++ $flags $san tests/native/decoder_tests.cpp "$work/sonic.o" $tp_libs -o "$work/decoder_tests" -lm
-c++ $flags $san tests/native/format_tests.cpp $tp_libs -o "$work/format_tests" -lm
-c++ $flags $san tests/native/dsp_tests.cpp $tp_libs -o "$work/dsp_tests" -lm
-c++ $flags $san tests/native/player_tests.cpp "$work/sonic.o" $tp_libs -o "$work/player_tests" -lm
-c++ $flags $san tests/native/usb_tests.cpp "$work/sonic.o" $tp_libs -o "$work/usb_tests" -lm
+# The test binaries are independent: build them in parallel, fail if any fails.
+pids=()
+c++ $flags $san tests/native/decoder_tests.cpp "$work/sonic.o" $tp_libs -o "$work/decoder_tests" -lm & pids+=($!)
+c++ $flags $san tests/native/format_tests.cpp $tp_libs -o "$work/format_tests" -lm & pids+=($!)
+c++ $flags $san tests/native/dsp_tests.cpp $tp_libs -o "$work/dsp_tests" -lm & pids+=($!)
+c++ $flags $san tests/native/player_tests.cpp "$work/sonic.o" $tp_libs -o "$work/player_tests" -lm & pids+=($!)
+c++ $flags $san tests/native/usb_tests.cpp "$work/sonic.o" $tp_libs -o "$work/usb_tests" -lm & pids+=($!)
+if [[ "${TSAN:-0}" == "1" ]]; then
+    cc -O1 -g -fsanitize=thread -c src/third_party/sonic/sonic.c -o "$work/sonic-tsan.o"
+    c++ $flags -fsanitize=thread tests/native/player_tests.cpp "$work/sonic-tsan.o" $tp_libs \
+        -o "$work/player_tests_tsan" -lm & pids+=($!)
+    c++ $flags -fsanitize=thread tests/native/usb_tests.cpp "$work/sonic-tsan.o" $tp_libs \
+        -o "$work/usb_tests_tsan" -lm & pids+=($!)
+fi
+for pid in "${pids[@]}"; do wait "$pid"; done
 
 if command -v sox >/dev/null && command -v flac >/dev/null && command -v lame >/dev/null; then
     sox -n -r 44100 -c 2 -b 16 "$work/tone.wav" synth 1.2 sine 440 vol 0.25
@@ -97,10 +107,6 @@ fi
 "$work/usb_tests"
 
 if [[ "${TSAN:-0}" == "1" ]]; then
-    cc -O1 -g -fsanitize=thread -c src/third_party/sonic/sonic.c -o "$work/sonic-tsan.o"
-    c++ $flags -fsanitize=thread tests/native/player_tests.cpp "$work/sonic-tsan.o" $tp_libs \
-        -o "$work/player_tests_tsan" -lm
     TSAN_OPTIONS=halt_on_error=1 "$work/player_tests_tsan"
-    c++ $flags -fsanitize=thread tests/native/usb_tests.cpp "$work/sonic-tsan.o" $tp_libs -o "$work/usb_tests_tsan" -lm
     TSAN_OPTIONS=halt_on_error=1 "$work/usb_tests_tsan"
 fi
