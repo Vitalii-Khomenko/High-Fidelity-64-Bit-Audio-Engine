@@ -211,22 +211,11 @@ object SafTreeScanner {
 
     private fun readCue(resolver: ContentResolver, uri: Uri): CueSheet? = try {
         resolver.openInputStream(uri)?.use { input ->
-            val bytes = input.readNBytesCompat(CueParser.MAX_BYTES)
+            val bytes = input.readAtMost(CueParser.MAX_BYTES)
             CueParser.parse(CueParser.decode(bytes))
         }
     } catch (_: Exception) {
         null
-    }
-
-    private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(16 * 1024)
-        while (out.size() < limit) {
-            val n = read(buffer, 0, minOf(buffer.size, limit - out.size()))
-            if (n < 0) break
-            out.write(buffer, 0, n)
-        }
-        return out.toByteArray()
     }
 
     private fun trackFor(treeUri: Uri, docId: String, name: String, folder: String) = Track(

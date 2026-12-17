@@ -116,6 +116,9 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     // DLNA renderer
     private var renderer: RendererServer? = null
     private val main = Handler(Looper.getMainLooper())
+
+    /** Set first thing in onDestroy: late callbacks (coroutine finally blocks, DLNA commands, device events) then do nothing. */
+    private var destroyed = false
     @Volatile private var rendererStatus = RendererStatus(TransportState.NO_MEDIA, "", "", "", "", 0, 0, 100, false)
     private var rendererUri = ""                    // last URI a control point set, with its DIDL metadata
     private var rendererMetadata = ""
@@ -198,6 +201,13 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
             AudioFocusPolicy.Action.RESUME -> { duckFactor = 1.0; applyVolume(); play() }
             AudioFocusPolicy.Action.NONE -> Unit
         }
+        // Paused by a transient loss that will no longer resume (lost for good, or the user paused).
+        if (!focusPolicy.resumeOnGain) dropForegroundIfIdle()
+    }
+
+    /** Leaves the foreground kept for an expected resume once nothing plays or loads. */
+    private fun dropForegroundIfIdle() {
+        if (!wantPlaying && loadJob?.isActive != true && isForeground) leaveForeground(removeNotification = false)
     }
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
@@ -397,7 +407,14 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         // Only media-button intents are acted on: the service is exported for
         // media browsers, so other apps can start it with arbitrary intents.
         MediaButtonReceiver.handleIntent(session, intent)
-        if (!wantPlaying && loadJob?.isActive != true && isForeground) leaveForeground(removeNotification = false)
+        // The key event reaches the session callback asynchronously (through the
+        // system, and play/pause waits out a double-tap). Leaving the foreground
+        // now would make that "play" start from the background, where Android 12+
+        // refuses the foreground service and Android 15+ the audio focus.
+        scope.launch {
+            delay(MEDIA_BUTTON_GRACE_MS)
+            if (!focusPolicy.resumeOnGain) dropForegroundIfIdle()
+        }
         return START_NOT_STICKY
     }
 
@@ -407,13 +424,15 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     }
 
     override fun onDestroy() {
+        destroyed = true
+        main.removeCallbacksAndMessages(null)   // DLNA commands posted but not yet run
         stopRenderer()
         saveResumePoint()
         if (volumeSaveJob?.isActive == true) store.saveSettings(settings)   // a volume change not yet saved
         scope.cancel()
         try { unregisterReceiver(noisyReceiver) } catch (_: Exception) {}
         usbDriver.disable()   // queued before engine.release() on the engine thread
-        bitPerfect?.let { output ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) bitPerfect?.let { output ->
             audioManager.unregisterAudioDeviceCallback(usbCallback)
             output.enabled = false
             output.release()   // hand the DAC back to the system mixer
@@ -547,9 +566,16 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         focusPolicy.onUserAction()
         val engineState = engine.state()
         if (loadedUri == track.uri && engineState == AudioEngine.State.ENDED) {
-            // Paused right at the end: continue with what comes next.
+            // Paused right at the end: continue with what comes next. Repeat-one
+            // restarts the same track in place, so take foreground and focus here.
+            enterForeground()
+            if (!requestFocus()) {
+                leaveForeground(removeNotification = false)
+                return
+            }
             wantPlaying = true
             onTrackEnded()
+            publish()
         } else if (loadedUri == track.uri &&
             (engineState == AudioEngine.State.PAUSED || engineState == AudioEngine.State.PLAYING)
         ) {
@@ -569,7 +595,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
                 } finally {
                     pendingTransport--
                 }
-                if (!ok) failCurrent(track, auto = false)
+                if (!ok && wantPlaying && queue.current?.uri == track.uri && loadedUri == track.uri) failCurrent(track, auto = false)
                 publish()
             }
         } else {
@@ -580,6 +606,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     fun pause() {
         focusPolicy.onUserAction()
         pauseInternal(keepFocus = false)
+        dropForegroundIfIdle()   // already paused by a call: the user's pause ends the wait for focus
     }
 
     override fun stop() {
@@ -688,6 +715,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
 
     override fun setBitPerfect(enabled: Boolean) {
         updateSettings(settings.copy(bitPerfect = enabled))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         val output = bitPerfect ?: return
         output.enabled = enabled
         engineExecutor.execute {
@@ -713,6 +741,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     }
 
     private fun onUsbChanged(devices: Array<out AudioDeviceInfo>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || destroyed) return
         val output = bitPerfect ?: return
         if (devices.none { it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET }) return
         bitPerfectAvailable = output.capableDevice() != null
@@ -752,7 +781,9 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
                     changeVolume(step / VolumeCurve.STEPS.toFloat(), fromSystem = true)
                 }
                 override fun onAdjustVolume(direction: Int) {
-                    if (direction == 0) return
+                    // Only raise / lower (±1). Mute codes (ADJUST_MUTE -100, UNMUTE 100,
+                    // TOGGLE_MUTE 101) added as steps would jump to silence or full volume.
+                    if (direction != AudioManager.ADJUST_RAISE && direction != AudioManager.ADJUST_LOWER) return
                     val step = (VolumeCurve.step(settings.volume) + direction).coerceIn(0, VolumeCurve.STEPS)
                     currentVolume = step
                     changeVolume(step / VolumeCurve.STEPS.toFloat(), fromSystem = true)
@@ -872,7 +903,8 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     // ── Renderer host: called on the renderer's threads ─────────────────────
 
     private fun onMain(block: () -> Unit) {
-        main.post(block)
+        // A command that arrives as the renderer is switched off or the service ends is dropped.
+        main.post { if (!destroyed && renderer != null) block() }
     }
 
     private fun rendererTrack(uri: String, metadata: String): Track {
@@ -984,7 +1016,10 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
             sleepDeadline = 0L
             pauseInternal(keepFocus = false)
             sleepFactor = 1.0
-            applyVolume()
+            // Restore the level on the engine thread, after the pause has faded
+            // out: set at once, the fade-out would start at full volume.
+            val restored = engineVolume()
+            transport { engine.setVolume(restored) }
             publish()
         }
     }
@@ -1107,6 +1142,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         if (!requestFocus()) {
             wantPlaying = false
             pendingStartMs = startMs
+            transport { engine.stop() }   // the previous track may still be playing
             publish()
             leaveForeground(removeNotification = false)
             return
@@ -1141,6 +1177,12 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
             lastError = null
             loadedUri = track.uri
             onTrackStarted(track)
+            // A seek that arrived while the track was opening (seekTo() keeps it in pendingStartMs).
+            if (pendingStartMs > 0L) {
+                val target = pendingStartMs
+                pendingStartMs = 0L
+                seekTo(target)
+            }
         }
     }
 
@@ -1225,9 +1267,12 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     }
 
     private fun onGaplessAdvanced() {
+        // A switch to a track loaded meanwhile (startCurrent clears both) is stale:
+        // the engine forgets it when the new track opens.
+        val target = preloadedUri ?: lastPreloadedUri ?: return
+        if (loadJob?.isActive == true) return
         val finished = queue.current
         finished?.let { markFinished(it) }
-        val target = preloadedUri ?: lastPreloadedUri
         preloadedUri = null
         lastPreloadedUri = null
         queue.advance(auto = true)
@@ -1235,7 +1280,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
             val index = queue.tracks.indexOfFirst { it.uri == target }
             if (index >= 0) queue.jumpTo(index)
         }
-        loadedUri = target ?: queue.current?.uri
+        loadedUri = target
         saveQueuePosition()
         queue.current?.let { onTrackStarted(it) }
     }
@@ -1255,6 +1300,9 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
                 // wait behind transport calls.
                 withContext(Dispatchers.IO) {
                     val measured = if (replayGain != ReplayGainMode.OFF) runCatching { loudness.fallbackFor(track.uri) }.getOrNull() else null
+                    // Invalidated while the database answered: the open below would take
+                    // the engine's new generation and install a stale next track.
+                    ensureActive()
                     engine.loadNext(this@PlaybackService, playable, replayGain, measured, resolved)
                 }
             } catch (e: CancellationException) {
@@ -1295,7 +1343,9 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         transport { engine.pause() }
         if (!keepFocus) abandonFocus()
         publish()
-        leaveForeground(removeNotification = false)
+        // A transient loss (a call) resumes on its own when focus returns, maybe
+        // with the app in the background: stay foreground so that is allowed.
+        if (keepFocus) updateNotification() else leaveForeground(removeNotification = false)
     }
 
     private fun stopEngine() {
@@ -1441,6 +1491,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     }
 
     private fun publish(loading: Boolean = loadJob?.isActive == true) {
+        if (destroyed) return   // e.g. a cancelled job's finally block: no zombie notification or widget update
         _state.value = PlayerState(
             tracks = queue.tracks,
             currentIndex = queue.currentIndex,
@@ -1678,6 +1729,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     }
 
     private fun updateNotification() {
+        if (destroyed) return
         if (!isForeground && !wantPlaying && queue.current == null) return
         try {
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
@@ -1742,6 +1794,8 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         const val CHANNEL_ID = "playback"
         const val NOTIFICATION_ID = 1
         private const val PRELOAD_WINDOW_MS = 20_000L
+        /** Longer than a double-tap timeout plus the media-button round trip through the system. */
+        private const val MEDIA_BUTTON_GRACE_MS = 1_500L
         private const val RESTART_THRESHOLD_MS = 3_000L
         private const val MIN_BOOKMARK_MS = 2_000L
         private const val SLEEP_FADE_MS = 30_000L

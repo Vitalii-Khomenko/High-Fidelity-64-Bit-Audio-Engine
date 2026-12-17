@@ -50,7 +50,10 @@ import com.aiproject.musicplayer.playback.CrossfeedMode
 import com.aiproject.musicplayer.playback.EqDefaults
 import com.aiproject.musicplayer.playback.EqMode
 import com.aiproject.musicplayer.playback.EqProfile
+import com.aiproject.musicplayer.library.readAtMost
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.aiproject.musicplayer.playback.EqSettings
 import com.aiproject.musicplayer.playback.PlaybackSpeed
 import com.aiproject.musicplayer.playback.PlayerCommands
@@ -225,17 +228,24 @@ private fun ParametricPanel(eq: EqSettings, commands: PlayerCommands) {
     val aw = Aw.colors
     val context = LocalContext.current
     var searching by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     fun apply(profile: EqProfile) = commands.setEq(eq.copy(enabled = true, mode = EqMode.PARAMETRIC, profile = profile))
     val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val profile = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                val text = input.readBytes().take(256 * 1024).toByteArray().toString(Charsets.UTF_8)
-                AutoEqParser.parse(text, displayName(context, uri))
+        // Off the main thread (a cloud document may download first), and never
+        // more than a profile can be: a wrong pick (e.g. an audio file) is not read whole.
+        scope.launch {
+            val profile = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val text = input.readAtMost(EQ_IMPORT_MAX_BYTES).toString(Charsets.UTF_8)
+                        AutoEqParser.parse(text, displayName(context, uri))
+                    }
+                }.getOrNull()
             }
-        }.getOrNull()
-        if (profile != null) apply(profile)
-        else Toast.makeText(context, context.getString(R.string.eq_import_failed), Toast.LENGTH_LONG).show()
+            if (profile != null) apply(profile)
+            else Toast.makeText(context, context.getString(R.string.eq_import_failed), Toast.LENGTH_LONG).show()
+        }
     }
     val profile = eq.profile
     if (profile == null) {
@@ -265,6 +275,8 @@ private fun ParametricPanel(eq: EqSettings, commands: PlayerCommands) {
     Text(stringResource(R.string.eq_parametric_hint), style = Aw.small, color = aw.muted)
     if (searching) AutoEqDialog(onDismiss = { searching = false }, onPick = { searching = false; apply(it) })
 }
+
+private const val EQ_IMPORT_MAX_BYTES = 256 * 1024
 
 private fun frequencyText(hz: Double): String =
     if (hz >= 1000) "%.2f kHz".format(hz / 1000).replace(".00 ", " ") else "%.0f Hz".format(hz)

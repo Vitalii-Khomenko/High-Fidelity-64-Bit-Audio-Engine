@@ -10,7 +10,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -42,6 +41,7 @@ object DlnaPlaybackCache {
     private const val MAX_CACHE_AGE_MS = 14L * 24L * 60L * 60L * 1000L
     private const val MAX_TEMP_AGE_MS = 24L * 60L * 60L * 1000L
     private const val STREAM_START_BYTES = 512L * 1024L
+    private const val STREAM_POLL_MS = 25L
     private const val STREAM_RELEASE_DELAY_MS = 5L * 60L * 1000L
 
     private val STREAMABLE = setOf("flac", "wav", "wave", "aif", "aiff", "aifc", "w64", "rf64", "wv", "tta")
@@ -77,12 +77,20 @@ object DlnaPlaybackCache {
             withContext(Dispatchers.IO) { pruneCache(cacheDir, keep = target) }
             return Playable(Uri.fromFile(target))
         }
-        val download = downloads.computeIfAbsent(url) { start(url, cacheDir) }
+        var download = downloads.computeIfAbsent(url) { start(url, cacheDir) }
+        if (download.job.isCancelled) {
+            // Skipped away and back: the cancelled download may still be unwinding a
+            // blocking read. Let it finish (it leaves the map first), then start afresh.
+            download.done.await()
+            download = downloads.computeIfAbsent(url) { start(url, cacheDir) }
+        }
         download.headers.await()
         val stream = allowStream && isStreamable(url) && download.total > 0 && download.streamId != 0L
         if (stream) {
             val threshold = minOf(download.total, STREAM_START_BYTES)
-            download.received.first { it >= threshold || download.done.isCompleted }
+            // Poll rather than received.first { … || done }: a download that fails
+            // stops changing `received`, so that predicate would never run again.
+            while (download.received.value < threshold && !download.done.isCompleted) delay(STREAM_POLL_MS)
             if (!download.done.isCompleted) {
                 return Playable(Uri.fromFile(download.temp), download.streamId, Uri.fromFile(download.target))
             }
@@ -111,8 +119,8 @@ object DlnaPlaybackCache {
                     NativeStreams.progress(download.streamId, download.received.value, if (ok) 1 else 2)
                 }
                 if (!ok) download.temp.delete()
+                downloads.remove(url, download)   // before done: a waiting resolve() then starts a new one
                 download.done.complete(ok)
-                downloads.remove(url, download)
                 val id = download.streamId
                 if (id != 0L) {
                     // Decoders hold their own reference; keep the id resolvable for late opens a while.
@@ -138,7 +146,7 @@ object DlnaPlaybackCache {
             if (expected > MAX_DOWNLOAD_BYTES) return false
             download.total = expected
             if (expected > 0) {
-                pruneCache(cacheDir, keep = null, budget = MAX_CACHE_BYTES - expected)
+                pruneCache(cacheDir, keep = null, budget = (MAX_CACHE_BYTES - expected).coerceAtLeast(0L))
                 download.streamId = NativeStreams.create(expected)
             }
             download.headers.complete(Unit)

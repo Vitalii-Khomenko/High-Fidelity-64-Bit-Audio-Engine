@@ -35,6 +35,7 @@ import com.aiproject.musicplayer.playback.PlayerCommands
 import com.aiproject.musicplayer.playback.PlayerState
 import com.aiproject.musicplayer.playback.TimeFormat
 import com.aiproject.musicplayer.ui.components.AwButton
+import com.aiproject.musicplayer.ui.components.Eyebrow
 import com.aiproject.musicplayer.ui.components.SectionHeader
 import com.aiproject.musicplayer.ui.components.Segmented
 import com.aiproject.musicplayer.ui.theme.Aw
@@ -48,6 +49,8 @@ fun SettingsScreen(
     commands: PlayerCommands,
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
+    keepScreenOn: Boolean = false,
+    onKeepScreenOnChange: (Boolean) -> Unit = {},
 ) {
     val aw = Aw.colors
     val context = LocalContext.current
@@ -69,6 +72,16 @@ fun SettingsScreen(
             },
             onSelect = onThemeModeChange,
         )
+        Spacer(Modifier.height(12.dp))
+        Eyebrow(stringResource(R.string.keep_screen_on))
+        Spacer(Modifier.height(6.dp))
+        Segmented(
+            listOf(false, true), keepScreenOn,
+            label = { stringResource(if (it) R.string.on else R.string.off) },
+            onSelect = onKeepScreenOnChange,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(R.string.keep_screen_on_hint), style = Aw.small, color = aw.muted)
 
         Spacer(Modifier.height(24.dp))
         SectionHeader("02", stringResource(R.string.listening_mode), aw.violet)

@@ -25,8 +25,8 @@ android {
         applicationId = "com.aiproject.musicplayer"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1920
-        versionName = "0.19.2"
+        versionCode = 2000
+        versionName = "0.20.0"
         // The app is English only, also for the strings bundled by libraries.
         resourceConfigurations += listOf("en")
 

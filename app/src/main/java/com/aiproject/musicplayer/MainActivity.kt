@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.provider.MediaStore
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -21,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
+import androidx.lifecycle.lifecycleScope
 import com.aiproject.musicplayer.playback.ExternalAudio
 import com.aiproject.musicplayer.playback.PlaybackService
 import com.aiproject.musicplayer.playback.Track
@@ -28,6 +30,9 @@ import com.aiproject.musicplayer.ui.HiFiApp
 import com.aiproject.musicplayer.ui.theme.DarkTokens
 import com.aiproject.musicplayer.ui.theme.LightTokens
 import com.aiproject.musicplayer.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Hosts the Compose UI and binds to [PlaybackService], which owns playback.
@@ -37,6 +42,7 @@ class MainActivity : ComponentActivity() {
 
     private var service by mutableStateOf<PlaybackService?>(null)
     private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
+    private var keepScreenOn by mutableStateOf(false)
     private var pendingSearch: String? = null   // voice query waiting for the service
     private var pendingOpen: List<Track>? = null // files opened from another app, waiting for the service
     private var playerRequests by mutableIntStateOf(0)
@@ -65,10 +71,14 @@ class MainActivity : ComponentActivity() {
         val uiPrefs = getSharedPreferences(UI_PREFS, MODE_PRIVATE)
         themeMode = ThemeMode.fromId(uiPrefs.getInt(KEY_THEME, ThemeMode.SYSTEM.id))
         applySystemBars(themeMode)
+        applyKeepScreenOn(uiPrefs.getBoolean(KEY_KEEP_SCREEN_ON, false))
         requestPermissionsOnce(uiPrefs)
-        handleVoiceSearch(intent)
-        // Not again when the activity is recreated (rotation): that would restart the file.
-        if (savedInstanceState == null) handleOpen(intent)
+        // Not again when the activity is recreated (rotation, dark mode): that
+        // would restart the file or replace the queue with the old search.
+        if (savedInstanceState == null) {
+            handleVoiceSearch(intent)
+            handleOpen(intent)
+        }
         // Bound for the activity's whole life, not just while visible: system
         // pickers (folder chooser) stop this activity, and dropping the service
         // there tore down the UI that was waiting for the picker's result.
@@ -82,6 +92,11 @@ class MainActivity : ComponentActivity() {
                     themeMode = mode
                     uiPrefs.edit().putInt(KEY_THEME, mode.id).apply()
                     applySystemBars(mode)
+                },
+                keepScreenOn = keepScreenOn,
+                onKeepScreenOnChange = { on ->
+                    uiPrefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, on).apply()
+                    applyKeepScreenOn(on)
                 },
             )
         }
@@ -97,14 +112,18 @@ class MainActivity : ComponentActivity() {
     private fun handleOpen(intent: Intent?) {
         val uris = ExternalAudio.uris(intent)
         if (uris.isEmpty()) return
-        val tracks = ExternalAudio.tracks(contentResolver, uris)
-        if (tracks.isEmpty()) {
-            Toast.makeText(this, R.string.open_unsupported, Toast.LENGTH_SHORT).show()
-            return
+        // Names, types and permissions come from the other app's provider (maybe a
+        // cloud one, maybe many files): never on the main thread.
+        lifecycleScope.launch {
+            val tracks = withContext(Dispatchers.IO) { ExternalAudio.tracks(contentResolver, uris) }
+            if (tracks.isEmpty()) {
+                Toast.makeText(this@MainActivity, R.string.open_unsupported, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            playerRequests++
+            val bound = service
+            if (bound != null) bound.setQueue(tracks, 0, true) else pendingOpen = tracks
         }
-        playerRequests++
-        val bound = service
-        if (bound != null) bound.setQueue(tracks, 0, true) else pendingOpen = tracks
     }
 
     private fun handleVoiceSearch(intent: Intent?) {
@@ -131,6 +150,13 @@ class MainActivity : ComponentActivity() {
         if (wanted.isNotEmpty()) permissionRequest.launch(wanted.toTypedArray())
     }
 
+    /** While the app is on screen, the display stays on (lyrics, a car dock, testing). */
+    private fun applyKeepScreenOn(on: Boolean) {
+        keepScreenOn = on
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
     private fun applySystemBars(mode: ThemeMode) {
         val dark = DarkTokens.ink.toArgb()
         val light = LightTokens.ink.toArgb()
@@ -147,6 +173,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val UI_PREFS = "ui"
         private const val KEY_THEME = "theme_mode"
+        private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         private const val KEY_ASKED = "permissions_asked"
     }
 }

@@ -32,8 +32,10 @@ class PlaybackQueue(private val random: Random = Random.Default) {
     fun playOrder(): List<Int> = order.toList()
 
     fun replace(newTracks: List<Track>, startIndex: Int = -1) {
+        // Duplicates are dropped, so find the chosen track by URI, not by position.
+        val startUri = newTracks.getOrNull(startIndex)?.uri
         tracks = newTracks.distinctBy { it.uri }
-        currentIndex = if (startIndex in tracks.indices) startIndex else -1
+        currentIndex = if (startUri != null) tracks.indexOfFirst { it.uri == startUri } else -1
         rebuildOrder()
     }
 
@@ -88,7 +90,7 @@ class PlaybackQueue(private val random: Random = Random.Default) {
         }
         orderPos = when {
             wasCurrent -> removedPos - 1      // "next" continues where the removed track was
-            removedPos < orderPos -> orderPos - 1
+            removedPos <= orderPos -> orderPos - 1   // also the slot "next" counts from when nothing is current
             else -> orderPos
         }
         nextCycle = null

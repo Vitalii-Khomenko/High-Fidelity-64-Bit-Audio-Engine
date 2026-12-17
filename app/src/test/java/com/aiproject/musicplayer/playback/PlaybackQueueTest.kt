@@ -106,6 +106,30 @@ class PlaybackQueueTest {
         assertEquals("content://t/2", q.current?.uri)
     }
 
+    @Test fun `removing the current track and then the one before it keeps the order consistent`() {
+        // Found by review: the play-order position ran past the end, and the next
+        // append (shuffle) or jump crashed.
+        for (shuffled in listOf(false, true)) {
+            val q = queue(3, start = 0)
+            q.setShuffle(shuffled)
+            q.advance(auto = false)
+            q.advance(auto = false)                         // now on the last in play order
+            assertTrue(q.removeAt(q.currentIndex))          // the last in play order
+            assertFalse(q.removeAt(q.playOrder()[1]))       // the one played before it
+            assertEquals(1, q.append(tracks(4).drop(3)))    // must not throw
+            q.jumpTo(0)
+            assertEquals(q.size, q.playOrder().toSet().size)
+            assertEquals((0 until q.size).toSet(), q.playOrder().toSet())
+        }
+    }
+
+    @Test fun `replace with duplicates starts the chosen track`() {
+        val t = tracks(3)
+        val q = PlaybackQueue(Random(1)).apply { replace(listOf(t[0], t[0], t[1], t[2]), startIndex = 2) }
+        assertEquals(3, q.size)
+        assertEquals(t[1].uri, q.current?.uri)
+    }
+
     @Test fun `removing another track keeps the current one`() {
         val q = queue(4, start = 2)
         assertFalse(q.removeAt(0))

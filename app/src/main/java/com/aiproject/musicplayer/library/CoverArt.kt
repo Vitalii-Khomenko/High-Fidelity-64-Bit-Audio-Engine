@@ -120,8 +120,7 @@ object CoverArt {
             ?: return null
         return try {
             context.contentResolver.openInputStream(picture)?.use { input ->
-                val bytes = input.readBytes()
-                bytes.takeIf { it.size <= MAX_SOURCE_BYTES }
+                input.readAllWithin(MAX_SOURCE_BYTES.toInt())
             }
         } catch (_: Exception) {
             null

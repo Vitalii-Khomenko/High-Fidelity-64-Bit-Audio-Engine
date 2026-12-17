@@ -121,7 +121,7 @@
     <string name="path_device">Device</string>
     <string name="path_route">Route</string>
     <string name="bit_perfect">Bit-perfect USB</string>
-    <string name="bit_perfect_hint">Sends the file\'s own samples to a USB DAC at the file\'s rate, past Android\'s mixer (Android 14+, if the phone supports it). The system volume does not apply: the volume keys and the app\'s slider set the level, so start low. Other apps\' sounds are muted on the DAC meanwhile. Volume below 100 %, EQ, ReplayGain, crossfeed, speed and the limiter catching a peak make the output \"processed\".</string>
+    <string name="bit_perfect_hint" formatted="false">Sends the file\'s own samples to a USB DAC at the file\'s rate, past Android\'s mixer (Android 14+, if the phone supports it). The system volume does not apply: the volume keys and the app\'s slider set the level, so start low. Other apps\' sounds are muted on the DAC meanwhile. Volume below 100 %, EQ, ReplayGain, crossfeed, speed and the limiter catching a peak make the output \"processed\".</string>
     <string name="bit_perfect_unavailable">No USB DAC with bit-perfect support is connected.</string>
     <string name="usb_driver">Own USB driver</string>
     <string name="usb_driver_hint">The app drives a USB DAC itself, past Android\'s audio entirely, on any Android version: the file\'s own samples at its own rate (a rate the DAC lacks is converted in 64-bit). Android asks once for access to the DAC. Meanwhile other apps play through the phone\'s speaker, and the volume keys and the app\'s slider set the level, so start low. Takes priority over “Bit-perfect USB”.</string>
@@ -192,4 +192,6 @@
     <string name="no_lyrics">No lyrics: put a .lrc file with the same name next to the track, or add lyrics to its tags.</string>
     <string name="widget_name">HiFi Player</string>
     <string name="widget_description">Cover, title and transport buttons</string>
+    <string name="keep_screen_on">Keep screen on</string>
+    <string name="keep_screen_on_hint">While HiFi Player is open, the display does not turn off or lock.</string>
 </resources>

@@ -56,7 +56,14 @@ import kotlinx.coroutines.delay
 enum class Tab(val label: Int) { PLAYER(R.string.tab_player), LIBRARY(R.string.tab_library), SOUND(R.string.tab_sound), SETTINGS(R.string.tab_settings) }
 
 @Composable
-fun HiFiApp(service: PlaybackService?, themeMode: ThemeMode, onThemeModeChange: (ThemeMode) -> Unit, playerRequests: Int = 0) {
+fun HiFiApp(
+    service: PlaybackService?,
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    playerRequests: Int = 0,
+    keepScreenOn: Boolean = false,
+    onKeepScreenOnChange: (Boolean) -> Unit = {},
+) {
     HiFiTheme(themeMode) {
         val aw = Aw.colors
         if (service == null) {
@@ -75,7 +82,10 @@ fun HiFiApp(service: PlaybackService?, themeMode: ThemeMode, onThemeModeChange: 
         LaunchedEffect(service) {
             service.messages.collect { snackbar.showSnackbar(it) }
         }
-        AppContent(state, position, service, snackbar, themeMode, onThemeModeChange, playerRequests = playerRequests)
+        AppContent(
+            state, position, service, snackbar, themeMode, onThemeModeChange,
+            playerRequests = playerRequests, keepScreenOn = keepScreenOn, onKeepScreenOnChange = onKeepScreenOnChange,
+        )
     }
 }
 
@@ -91,6 +101,8 @@ fun AppContent(
     initialTab: Tab = Tab.PLAYER,
     /** Raised when files were opened from another app: show the player. */
     playerRequests: Int = 0,
+    keepScreenOn: Boolean = false,
+    onKeepScreenOnChange: (Boolean) -> Unit = {},
 ) {
     val aw = Aw.colors
     var tab by rememberSaveable { mutableStateOf(initialTab) }
@@ -108,7 +120,7 @@ fun AppContent(
                     Tab.PLAYER -> PlayerScreen(state, position, commands, onOpenLibrary = { tab = Tab.LIBRARY }, onOpenSound = { tab = Tab.SOUND })
                     Tab.LIBRARY -> LibraryScreen(state, commands, onPlayed = { tab = Tab.PLAYER })
                     Tab.SOUND -> SoundScreen(state, commands)
-                    Tab.SETTINGS -> SettingsScreen(state, commands, themeMode, onThemeModeChange)
+                    Tab.SETTINGS -> SettingsScreen(state, commands, themeMode, onThemeModeChange, keepScreenOn, onKeepScreenOnChange)
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }

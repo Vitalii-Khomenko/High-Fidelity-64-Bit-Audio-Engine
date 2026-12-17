@@ -98,8 +98,7 @@ object LyricsLoader {
             runCatching {
                 val uri = DocumentsContract.buildDocumentUriUsingTree(DocumentsContract.buildTreeDocumentUri(file.authority, treeId), id)
                 context.contentResolver.openInputStream(uri)?.use { input ->
-                    val bytes = input.readBytes()
-                    if (bytes.size > MAX_BYTES) null else LrcParser.parse(CueParser.decode(bytes))
+                    input.readAllWithin(MAX_BYTES)?.let { LrcParser.parse(CueParser.decode(it)) }
                 }
             }.getOrNull()
         }
