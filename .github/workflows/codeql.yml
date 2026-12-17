@@ -43,6 +43,9 @@ jobs:
         run: ./gradlew --no-daemon --no-build-cache compileDebugKotlin
       - name: Build the engine and its tests (C++)
         if: matrix.language == 'c-cpp'
+        env:
+          # CodeQL's tracer is preloaded ahead of the ASan runtime the tests use.
+          ASAN_OPTIONS: verify_asan_link_order=0
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq sox libsox-fmt-all flac lame
           bash tests/native/run.sh
