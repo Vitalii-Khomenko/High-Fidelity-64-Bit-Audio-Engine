@@ -25,8 +25,10 @@ target_compile_definitions(audioengine PRIVATE HIFI_MEDIACODEC=1)
 
 # Real-time DSP (DSD decimation, EQ, time-stretch) must keep up even in debug
 # builds, so the engine and its decoders are always optimised. Exact IEEE maths
-# is kept: no -ffast-math.
-target_compile_options(audioengine PRIVATE -O2)
+# is kept: no -ffast-math. -fwrapv: integer maths on corrupt files (dr_flac's
+# LPC and residual sums, found by fuzzing) overflows; wrapping makes that
+# defined instead of undefined behaviour. The DSP itself runs in double.
+target_compile_options(audioengine PRIVATE -O2 -fwrapv)
 foreach(lib hifi_ogg hifi_vorbis hifi_opus hifi_opusfile hifi_wavpack hifi_mac tta)
     target_compile_options(${lib} PRIVATE -O2)
 endforeach()

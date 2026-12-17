@@ -97,6 +97,10 @@ public:
         else if (origin == 2) base = static_cast<int64_t>(m_size);
         const int64_t target = base + offset;
         if (target < 0) return false;
+        // Nothing lies past the end of a file of known size. Refusing it also
+        // stops dr_wav from skipping a corrupt 2^64-byte chunk in 2 GiB steps
+        // (billions of calls: a hang when such a file is opened).
+        if (m_size > 0 && static_cast<uint64_t>(target) > m_size) return false;
         m_offset = static_cast<uint64_t>(target);
         return true;
     }

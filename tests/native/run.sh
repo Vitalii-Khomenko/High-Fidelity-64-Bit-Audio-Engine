@@ -65,7 +65,7 @@ tp_libs="$cache/libopusfile.a $cache/libopus.a $cache/libvorbis.a $cache/libogg.
 
 # ── Engine tests ─────────────────────────────────────────────────────────────
 san="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
-flags="-std=c++17 -O1 -g -pthread -DHIFI_MEDIACODEC=1 -Itests/native/stubs -Isrc $tp_inc"
+flags="-std=c++17 -O1 -g -pthread -fwrapv -DHIFI_MEDIACODEC=1 -Itests/native/stubs -Isrc $tp_inc"
 cc -O1 -g $san -c src/third_party/sonic/sonic.c -o "$work/sonic.o"
 # The test binaries are independent: build them in parallel, fail if any fails.
 pids=()
@@ -74,6 +74,8 @@ c++ $flags $san tests/native/format_tests.cpp $tp_libs -o "$work/format_tests" -
 c++ $flags $san tests/native/dsp_tests.cpp $tp_libs -o "$work/dsp_tests" -lm & pids+=($!)
 c++ $flags $san tests/native/player_tests.cpp "$work/sonic.o" $tp_libs -o "$work/player_tests" -lm & pids+=($!)
 c++ $flags $san tests/native/usb_tests.cpp "$work/sonic.o" $tp_libs -o "$work/usb_tests" -lm & pids+=($!)
+# Every input the fuzzer once crashed or hung on (tests/fuzz/regressions).
+c++ $flags $san tests/fuzz/fuzz_file.cpp tests/fuzz/regress_main.cpp $tp_libs -o "$work/fuzz_regress" -lm & pids+=($!)
 if [[ "${TSAN:-0}" == "1" ]]; then
     cc -O1 -g -fsanitize=thread -c src/third_party/sonic/sonic.c -o "$work/sonic-tsan.o"
     c++ $flags -fsanitize=thread tests/native/player_tests.cpp "$work/sonic-tsan.o" $tp_libs \
@@ -105,6 +107,7 @@ fi
 "$work/dsp_tests"
 "$work/player_tests"
 "$work/usb_tests"
+"$work/fuzz_regress" tests/fuzz/regressions/file
 
 if [[ "${TSAN:-0}" == "1" ]]; then
     TSAN_OPTIONS=halt_on_error=1 "$work/player_tests_tsan"

@@ -5,4 +5,8 @@ Changes made for HiFi Player (2026-10-09):
   aligned_alloc() requires the size to be a multiple of the alignment (the seek
   table of a short file is not) and is only available from Android API 28.
 - config.h: written by hand (no configure run); no assembly or SSE paths.
+- libtta.cpp, get_value() (2026-12-17): a corrupt file could raise the Rice
+  parameters k0/k1 past the bit_mask / bit_shift tables (an out-of-bounds read
+  found by fuzzing). The decoder now refuses k > 31 with TTA_FILE_ERROR, and
+  the Rice shift is done unsigned (a signed shift overflow was undefined).
 - Build: compiled as its own shared library, libtta.so, so it can be replaced.

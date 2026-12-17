@@ -5550,6 +5550,9 @@ static drflac_result drflac__decode_flac_frame(drflac* pFlac)
 
     /* This function should be called while the stream is sitting on the first byte after the frame header. */
     DRFLAC_ZERO_MEMORY(pFlac->currentFLACFrame.subframes, sizeof(pFlac->currentFLACFrame.subframes));
+    /* HiFi Player: the sample pointers are gone now; a count left from the
+       previous frame must not survive a decode error (see drflac__seek_flac_frame). */
+    pFlac->currentFLACFrame.pcmFramesRemaining = 0;
 
     /* The frame block size must never be larger than the maximum block size defined by the FLAC stream. */
     if (pFlac->currentFLACFrame.header.blockSizeInPCMFrames > pFlac->maxBlockSizeInPCMFrames) {
@@ -5602,6 +5605,12 @@ static drflac_result drflac__seek_flac_frame(drflac* pFlac)
 #ifndef DR_FLAC_NO_CRC
     drflac_uint16 actualCRC16;
 #endif
+
+    /* HiFi Player: skipping a frame clears its sample pointers (seek_subframe),
+       so none of its samples may be read afterwards, also when the skip fails
+       half-way. A count left over from the previous frame made the next read
+       go through a null pointer (corrupt file found by fuzzing). */
+    pFlac->currentFLACFrame.pcmFramesRemaining = 0;
 
     channelCount = drflac__get_channel_count_from_channel_assignment(pFlac->currentFLACFrame.header.channelAssignment);
     for (i = 0; i < channelCount; ++i) {
@@ -5944,7 +5953,14 @@ static drflac_bool32 drflac__seek_to_pcm_frame__binary_search_internal(drflac* p
     drflac_uint64 closestSeekOffsetBeforeTargetPCMFrame = byteRangeLo;
     drflac_uint32 seekForwardThreshold = (pFlac->maxBlockSizeInPCMFrames != 0) ? pFlac->maxBlockSizeInPCMFrames*2 : 4096;
 
-    targetByte = byteRangeLo + (drflac_uint64)(((drflac_int64)((pcmFrameIndex - pFlac->currentPCMFrame) * pFlac->channels * pFlac->bitsPerSample)/8.0f) * DRFLAC_BINARY_SEARCH_APPROX_COMPRESSION_RATIO);
+    /* HiFi Player: a corrupt first frame can number itself past the target. The
+       unsigned difference then wraps and a negative float was cast to an unsigned
+       integer (undefined behaviour). Start the search at byteRangeLo instead. */
+    if (pcmFrameIndex < pFlac->currentPCMFrame) {
+        targetByte = byteRangeLo;
+    } else {
+        targetByte = byteRangeLo + (drflac_uint64)(((drflac_int64)((pcmFrameIndex - pFlac->currentPCMFrame) * pFlac->channels * pFlac->bitsPerSample)/8.0f) * DRFLAC_BINARY_SEARCH_APPROX_COMPRESSION_RATIO);
+    }
     if (targetByte > byteRangeHi) {
         targetByte = byteRangeHi;
     }
@@ -5980,7 +5996,12 @@ static drflac_bool32 drflac__seek_to_pcm_frame__binary_search_internal(drflac* p
                     break;  /* Failed to seek to FLAC frame. */
                 }
             } else {
-                const float approxCompressionRatio = (drflac_int64)(lastSuccessfulSeekOffset - pFlac->firstFLACFramePosInBytes) / ((drflac_int64)(pcmRangeLo * pFlac->channels * pFlac->bitsPerSample)/8.0f);
+                float approxCompressionRatio = (drflac_int64)(lastSuccessfulSeekOffset - pFlac->firstFLACFramePosInBytes) / ((drflac_int64)(pcmRangeLo * pFlac->channels * pFlac->bitsPerSample)/8.0f);
+                /* HiFi Player: a corrupt file can give pcmRangeLo == 0 (inf) or a
+                   negative ratio; casting those to an integer is undefined. */
+                if (!(approxCompressionRatio > 0.0f && approxCompressionRatio < 16.0f)) {
+                    approxCompressionRatio = DRFLAC_BINARY_SEARCH_APPROX_COMPRESSION_RATIO;
+                }
 
                 if (pcmRangeLo > pcmFrameIndex) {
                     /* We seeked too far forward. We need to move our target byte backward and try again. */
@@ -6009,7 +6030,15 @@ static drflac_bool32 drflac__seek_to_pcm_frame__binary_search_internal(drflac* p
                             byteRangeHi = byteRangeLo;
                         }
 
-                        targetByte = lastSuccessfulSeekOffset + (drflac_uint64)(((drflac_int64)((pcmFrameIndex-pcmRangeLo) * pFlac->channels * pFlac->bitsPerSample)/8.0f) * approxCompressionRatio);
+                        {
+                            /* HiFi Player: clamp before the cast (see above). */
+                            double advance = (double)((drflac_int64)((pcmFrameIndex-pcmRangeLo) * pFlac->channels * pFlac->bitsPerSample)/8.0) * approxCompressionRatio;
+                            if (!(advance >= 0.0) || advance >= (double)(byteRangeHi - lastSuccessfulSeekOffset)) {
+                                targetByte = byteRangeHi;
+                            } else {
+                                targetByte = lastSuccessfulSeekOffset + (drflac_uint64)advance;
+                            }
+                        }
                         if (targetByte > byteRangeHi) {
                             targetByte = byteRangeHi;
                         }
@@ -11735,7 +11764,19 @@ DRFLAC_API drflac_bool32 drflac_seek_to_pcm_frame(drflac* pFlac, drflac_uint64 p
             drflac_uint32 offsetAbs = (drflac_uint32)(pFlac->currentPCMFrame - pcmFrameIndex);
             drflac_uint32 currentFLACFramePCMFrameCount = pFlac->currentFLACFrame.header.blockSizeInPCMFrames;
             drflac_uint32 currentFLACFramePCMFramesConsumed = currentFLACFramePCMFrameCount - pFlac->currentFLACFrame.pcmFramesRemaining;
-            if (currentFLACFramePCMFramesConsumed > offsetAbs) {
+            /* HiFi Player: only a frame whose samples are still decoded can be
+               rewound in place. One that failed to decode or was skipped has no
+               sample pointers, and rewinding it made the next read go through a
+               null pointer (corrupt file found by fuzzing). */
+            drflac_bool32 hasSamples = DRFLAC_TRUE;
+            unsigned int iChannel;
+            unsigned int frameChannels = drflac__get_channel_count_from_channel_assignment(pFlac->currentFLACFrame.header.channelAssignment);
+            for (iChannel = 0; iChannel < frameChannels && iChannel < 8; ++iChannel) {
+                if (pFlac->currentFLACFrame.subframes[iChannel].pSamplesS32 == NULL) {
+                    hasSamples = DRFLAC_FALSE;
+                }
+            }
+            if (hasSamples && currentFLACFramePCMFramesConsumed > offsetAbs) {
                 pFlac->currentFLACFrame.pcmFramesRemaining += offsetAbs;
                 pFlac->currentPCMFrame = pcmFrameIndex;
                 return DRFLAC_TRUE;

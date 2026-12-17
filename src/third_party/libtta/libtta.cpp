@@ -549,6 +549,11 @@ __forceinline TTAint32 get_value(TTA_fifo *s, TTA_adapt *rice) {
 	TTAuint32 k, level, tmp;
 	TTAint32 value = 0;
 
+	// HiFi Player: corrupt data can push the Rice parameters past the tables
+	// (bit_mask has 33 entries, shift_16 36) and make the shift below undefined.
+	// Valid streams stay far below 32.
+	if (rice->k0 > 31 || rice->k1 > 31) throw tta_exception(TTA_FILE_ERROR);
+
 	// decode Rice unsigned
 	if (!(s->bcache ^ bit_mask[s->bcount])) {
 		value += s->bcount;
@@ -583,7 +588,7 @@ __forceinline TTAint32 get_value(TTA_fifo *s, TTA_adapt *rice) {
 			s->bcache |= tmp << s->bcount;
 			s->bcount += 8;
 		}
-		value = (value << k) + (s->bcache & bit_mask[k]);
+		value = (TTAint32) (((TTAuint32) value << k) + (s->bcache & bit_mask[k]));
 		s->bcache >>= k;
 		s->bcount -= k;
 		s->bcache &= bit_mask[s->bcount];
