@@ -4,7 +4,8 @@
 
 | Component | Version |
 |---|---|
-| JDK | 17 or 21 (Gradle 8.12 does not run on newer JDKs) |
+| OS | Linux (the only supported development platform) |
+| JDK | 17 or 21 (Gradle 8.12 does not run on newer JDKs), e.g. `JAVA_HOME=/usr/lib/jvm/java-21-openjdk` |
 | Android Gradle Plugin | 8.7.3 |
 | Kotlin / Compose compiler | 1.9.25 / 1.5.15 (Compose BOM 2024.09.03) |
 | compileSdk / targetSdk / minSdk | 35 / 35 / 24 |
@@ -53,13 +54,23 @@ AUDIT_KEY_ALIAS=hifi-audit
 AUDIT_KEY_PASSWORD=...
 ```
 
+The current keys (created 2026-12-17, replacing lost ones) live in `signing/`,
+which git ignores, and `local.properties` points to them:
+
+```properties
+KEYSTORE_FILE=../signing/hifi-player.jks
+AUDIT_KEYSTORE_FILE=../signing/hifi-audit.jks
+```
+
 Create a key with:
 
 ```bash
-keytool -genkeypair -v -keystore hifi-player.jks -alias hifi -keyalg RSA -keysize 3072 -validity 10000
+keytool -genkeypair -keystore signing/hifi-player.jks -storetype PKCS12 -alias hifi -keyalg RSA -keysize 3072 -validity 10000
 ```
 
-Keep the keystore: Android only accepts updates signed with the same key.
+Keep the keystores and their passwords backed up: Android only accepts updates
+signed with the same key. Builds from 0.20.0 on are signed with the new keys,
+so they do not install over 0.19.x: uninstall the old app first.
 
 ## Installing
 
@@ -75,4 +86,4 @@ uninstall first or use the audit variant.
 ## Versioning
 
 Every change bumps `versionCode` and `versionName` in `app/build.gradle.kts`
-(see `copilot-instructions.md`).
+(see `AGENTS.md`, the rules for Claude and Gemini agents).

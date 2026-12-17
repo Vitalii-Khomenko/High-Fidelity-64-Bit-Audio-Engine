@@ -7,7 +7,11 @@ This folder always holds exactly one APK: the current one.
 
 | | |
 |---|---|
-| Version | 0.19.2 (1920) |
-| SHA-256 | `d722a806ab1033f55dfad0eb96df08bb2f89d338dd2531ab8d020473ec377aa6` |
+| Version | 0.20.0 (2000) |
+| SHA-256 | `14ef4ab4175b1ed3032cff98d7f41fec60873640ce632494dd7ad2830593b875` |
 
 Install: `adb install -r dist/HiFi-Player-audit.apk`
+
+From 0.20.0 the APK is signed with a new key (the old one was lost). An
+installed 0.19.x cannot be updated: uninstall it once, then install this one.
+Signing certificate SHA-256: `e165ffd9a0f285506feb8c2568e2bc0b21172bf977e88377a437d9c84d44f332`.

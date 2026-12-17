@@ -17,7 +17,7 @@ output stage, with a Kotlin / Jetpack Compose app on top.
 
 | | |
 |---|---|
-| **Formats** | FLAC, WAV / RF64 / W64, AIFF / AIFC, MP3, DSF and DSDIFF (DSD64 – DSD512), WavPack, Monkey's Audio (APE), TTA, Ogg Vorbis, Ogg Opus — own decoders, lossless ones bit-exact. AAC / HE-AAC (M4A, M4B), ALAC and more through the phone's MediaCodec. CUE sheets (one file per album) play as separate, gapless tracks. |
+| **Formats** | FLAC, WAV / RF64 / W64, AIFF / AIFC, MP3, DSF and DSDIFF (DSD64 – DSD512), WavPack, Monkey's Audio (APE), TTA, Ogg Vorbis, Ogg Opus — own decoders, lossless ones bit-exact. AAC / HE-AAC (M4A, M4B), ALAC and more through the phone's MediaCodec (ALAC only where the phone has a decoder for it: Samsung phones don't). CUE sheets (one file per album) play as separate, gapless tracks. |
 | **Precision** | Decoding, EQ, ReplayGain and the DSD decimator run in `double`. Integer PCM up to 32 bit and 64-bit float WAV enter the pipeline bit-exact. The device receives 32-bit float. |
 | **DSD** | Two-stage linear-phase FIR decimation to 88.2 / 96 kHz: flat to 24 kHz, aliases suppressed by 110 dB, unity gain. |
 | **Gapless** | The next track is pre-opened; same-format tracks join sample-exactly, a format change reopens the stream after the queue drains. |

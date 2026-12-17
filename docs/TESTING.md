@@ -103,6 +103,35 @@ mean under TPDF dither.
 
 The stubs exist only on the test include path; Android builds use real Oboe.
 
+`tests/fuzz/regress_main.cpp` replays every input in `tests/fuzz/regressions/file`
+(95 files that once crashed or hung a decoder) through the fuzz target with the
+same sanitizers, and fails if one takes over 5 s.
+
+## Fuzzing
+
+```bash
+bash tests/fuzz/run.sh 600     # seconds; 7 threads; needs clang with libFuzzer
+```
+
+Coverage-guided fuzzing with libFuzzer, AddressSanitizer and (for our code)
+UndefinedBehaviorSanitizer. `fuzz_file.cpp` hands one input to every reader:
+sniffing, `openDecoder` in a CUE range, reading, seeks (middle, last frame,
+past the end, back to 0), tags with covers, ReplayGain and the duration probe.
+`fuzz_uac.cpp` feeds USB descriptors to `parseUac`. The seed corpus is made
+from small real files in every format (sox, flac, lame, ffmpeg, wavpack).
+Findings go to `tests/fuzz/.cache/crashes`. Once fixed, they go into
+`regressions/file`. The first runs found a NULL read and undefined
+conversions in dr_flac's seeking, an out-of-bounds read in libtta and a hang in
+dr_wav on a corrupt chunk size (0.20.0). The GitHub workflow `fuzz.yml` fuzzes
+for 30 minutes every week.
+
+## Continuous integration
+
+GitHub Actions (`.github/workflows`): `ci.yml` runs the native tests (ASan +
+UBSan, and TSan), the JVM unit tests, lint and the debug build on every push
+and pull request. `codeql.yml` runs CodeQL code scanning for Kotlin and C++
+(security and quality queries). Dependabot proposes weekly dependency updates.
+
 ## JVM unit tests
 
 ```bash
@@ -166,8 +195,12 @@ management).
 
 | Device | Confirmed | In progress |
 |---|---|---|
-| Samsung Galaxy A55 | Playback and the library (incl. *Folders*), the English interface with Russian file names and tags, the signal-path indicator (mixed output on the speaker), the DLNA renderer switching on and off (0.19.1), a USB DAC connected | Volume with the USB DAC after the decibel scale (0.19.2), *Open with* / *Share*, the own USB driver |
+| Samsung Galaxy A55 (Android 17) | 0.20.0: FLAC 24/96, WAV, AIFF, MP3, Ogg Vorbis, Opus, AAC and DSF (DSD64) play; 12 damaged FLAC/TTA files open and seek without a crash; *Keep screen on*. Earlier: playback and the library (incl. *Folders*), the English interface with Russian file names and tags, the signal-path indicator (mixed output on the speaker), the DLNA renderer switching on and off (0.19.1), a USB DAC connected | Volume with the USB DAC after the decibel scale (0.19.2), *Open with* / *Share*, the own USB driver |
 | Xiaomi phone with a USB DAC | The DAC is recognised; the phone offers no bit-perfect mixer attributes, and the app says so instead of claiming bit-perfect | The own USB driver with this DAC |
+
+ALAC does not play on the A55: Samsung's media extractor reports ALAC in M4A
+as `audio/unknown`, and the phone has no ALAC codec, so MediaCodec cannot
+decode it (the app shows an error). An own ALAC decoder would fix it.
 
 Still to cover: hours-long runs with the own driver (clock drift), several DACs
 (UAC1, two UAC2 vendors, hardware volume, native DSD), Bluetooth codecs, Android

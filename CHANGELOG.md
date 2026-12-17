@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.20.0 — 2026-12-17
+
+- **Settings → Keep screen on**: while the app is open, the display stays on and the phone does not lock (lyrics, a car or desk stand, long tests).
+- **Bit-perfect USB never actually switched on.** Android 14's `setPreferredMixerAttributes` needs the `MODIFY_AUDIO_SETTINGS` permission. The app did not declare it, so the call failed with a swallowed `SecurityException` and output stayed mixed. The permission is now declared.
+- **Damaged files can no longer crash or freeze the player.** Fuzzing every file reader (libFuzzer with AddressSanitizer and UndefinedBehaviorSanitizer) found these, all fixed:
+  - FLAC: seeking back in a damaged file read subframe samples that were never decoded (a NULL read, a crash), a seek target was computed from a negative or infinite estimate, and corrupt predictor coefficients overflowed (now defined, wrapping arithmetic).
+  - TTA: corrupt rice parameters read past the end of libtta's tables (out-of-bounds read). Now the file is refused (`libtta/CHANGES`).
+  - WAV / AIFF: a chunk claiming to be 2^64 bytes long was skipped in 2 GiB steps, billions of them, which froze the app while the file was opened. Seeking past the end of a file now fails at once.
+- **No out-of-memory crash from huge side files.** Lyrics, covers, CUE sheets and imported EQ profiles are read only up to their limit instead of whole into memory first. The EQ import also moved off the main thread.
+- **Playback service fixes from a code review with Gemini (each checked against the code; the queue crash is reproduced by a new test):**
+  - Shuffle: removing the current track and then the one played before it left the play order pointing past its end. The next *Add* crashed the app.
+  - DLNA: a download that failed before the first 512 KiB left the track loading forever. Skipping away and quickly back to a DLNA track failed with "download failed".
+  - A seek made while a track was still opening (DLNA, slow storage) was lost.
+  - Resuming after a phone call with the app in the background could be refused by Android 12+ (the service left the foreground during the call). It now stays in the foreground until the call ends, or until the user pauses.
+  - Play from a headset or Bluetooth button with the app idle: the service no longer leaves the foreground before the button's command arrives.
+  - Pressing play at the end of a track with *Repeat one* restarted it without audio focus or the foreground notification.
+  - When the sleep timer ended, the volume came back for a moment before the pause had faded out.
+  - A gapless switch noticed after the user had already picked another track moved the queue one track too far.
+  - A next track invalidated while its gain was looked up could still be queued for gapless playback.
+  - When focus was refused while switching tracks, the previous track kept playing.
+  - Late callbacks after the service ended (DLNA commands, cancelled jobs, USB events) could post a notification that stayed after the app closed.
+  - Mute codes from a remote control set the USB DAC volume to full.
+  - A voice search ran again when the screen rotated. Files opened from other apps are read off the main thread. Tapping a track in a list with duplicates played the wrong one.
+- **Bluetooth codec display and USB on older Android**: guarded calls that need Android 14, found by lint.
+- **New signing keys.** The old keys are gone, so this version cannot update an installed earlier version: uninstall the old app once (your playlists and settings are lost with it), then install this one.
+- Development: Linux only (Windows scripts removed). Fuzz targets and 95 regression inputs live in `tests/fuzz` and run with the native tests. GitHub Actions run the native tests (also under ThreadSanitizer), unit tests, lint and the debug build on every push. CodeQL scans Kotlin and C++, the parsers are fuzzed weekly, and Dependabot proposes dependency updates. Shared agent rules are in `AGENTS.md` (Claude Code and Gemini).
+
 ## 0.19.2 — 2026-10-10
 
 - **Smooth volume with a USB DAC.** With direct or own-driver output the app's volume is the only one, and it was a linear gain: the top half of the slider covered 6 dB and the bottom tenth everything from −20 dB to silence, and the keys moved in 5 % linear steps. The volume is now a decibel scale (0 to −60 dB, then silence; equal travel, equal change in loudness), the keys move 2 dB, and the Sound screen shows the level in dB. Saved volumes are converted at the same loudness; the top stays exactly unity gain, so bit-perfect is unaffected.
