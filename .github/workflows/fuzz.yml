@@ -19,14 +19,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq clang sox libsox-fmt-all flac lame ffmpeg wavpack
       - name: Fuzz
         run: bash tests/fuzz/run.sh ${{ inputs.seconds || '1800' }}
       - name: Findings
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-findings
           path: |
