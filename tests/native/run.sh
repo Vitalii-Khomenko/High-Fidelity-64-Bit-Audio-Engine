@@ -2,10 +2,11 @@
 # Host-side native tests for the audio engine. No Android SDK required.
 #   bash tests/native/run.sh          ASan + UBSan builds (default)
 #   TSAN=1 bash tests/native/run.sh   additionally runs the player tests under ThreadSanitizer
+#   BUILD_ONLY=1 bash tests/native/run.sh   compile everything, run nothing (CodeQL)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
-export ASAN_OPTIONS=detect_leaks=1
+export ASAN_OPTIONS=${ASAN_OPTIONS:+$ASAN_OPTIONS:}detect_leaks=1
 
 work=$(mktemp -d /tmp/hifi-native-test.XXXXXX)
 trap 'rm -rf "$work"' EXIT
@@ -84,6 +85,7 @@ if [[ "${TSAN:-0}" == "1" ]]; then
         -o "$work/usb_tests_tsan" -lm & pids+=($!)
 fi
 for pid in "${pids[@]}"; do wait "$pid"; done
+if [[ -n "${BUILD_ONLY:-}" ]]; then echo "Built (BUILD_ONLY): nothing run."; exit 0; fi
 
 if command -v sox >/dev/null && command -v flac >/dev/null && command -v lame >/dev/null; then
     sox -n -r 44100 -c 2 -b 16 "$work/tone.wav" synth 1.2 sine 440 vol 0.25
