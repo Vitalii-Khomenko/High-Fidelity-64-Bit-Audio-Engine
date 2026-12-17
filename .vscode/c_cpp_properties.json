@@ -2,12 +2,12 @@
     "configurations": [
         {
             "name": "Android-arm64",
-            "compilerPath": "${env:LOCALAPPDATA}/Android/Sdk/ndk/26.1.10909125/toolchains/llvm/prebuilt/windows-x86_64/bin/clang++.exe",
+            "compilerPath": "${env:HOME}/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++",
             "compilerArgs": [
                 "--target=aarch64-none-linux-android24",
-                "--sysroot=${env:LOCALAPPDATA}/Android/Sdk/ndk/26.1.10909125/toolchains/llvm/prebuilt/windows-x86_64/sysroot"
+                "--sysroot=${env:HOME}/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
             ],
-            "intelliSenseMode": "windows-clang-x64",
+            "intelliSenseMode": "linux-clang-arm64",
             "cStandard": "c17",
             "cppStandard": "c++17",
             "defines": [
@@ -15,8 +15,8 @@
             ],
             "includePath": [
                 "${workspaceFolder}/src/**",
-                "${env:LOCALAPPDATA}/Android/Sdk/ndk/26.1.10909125/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/**",
-                "${env:LOCALAPPDATA}/Android/Sdk/ndk/26.1.10909125/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/aarch64-linux-android/**",
+                "${env:HOME}/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/**",
+                "${env:HOME}/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android/**",
                 "${workspaceFolder}/app/.cxx/**/prefab/**/modules/oboe/include/**"
             ],
             "browse": {

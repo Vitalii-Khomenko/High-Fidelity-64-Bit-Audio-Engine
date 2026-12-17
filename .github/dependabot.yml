@@ -1,0 +1,22 @@
+# Weekly update pull requests for Gradle dependencies and the workflows' actions.
+# Each PR lives on its own dependabot/* branch and goes through CI before it is
+# merged into main.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      androidx:
+        patterns: ["androidx.*"]
+      kotlin-compose:
+        patterns: ["org.jetbrains.kotlin*", "androidx.compose*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

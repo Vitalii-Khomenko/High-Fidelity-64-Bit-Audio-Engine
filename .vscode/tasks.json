@@ -1,77 +1,68 @@
 {
     "version": "2.0.0",
+    "options": {
+        "env": { "JAVA_HOME": "/usr/lib/jvm/java-21-openjdk" }
+    },
     "tasks": [
         {
             "label": "android: adb devices",
             "type": "shell",
-            "command": "${env:LOCALAPPDATA}\\Android\\Sdk\\platform-tools\\adb.exe",
-            "args": [
-                "devices",
-                "-l"
-            ],
+            "command": "${env:HOME}/Android/Sdk/platform-tools/adb devices -l",
             "problemMatcher": []
         },
         {
             "label": "android: assembleDebug",
             "type": "shell",
-            "command": "${workspaceFolder}\\gradlew.bat",
-            "args": [
-                "assembleDebug",
-                "--console=plain"
-            ],
-            "group": "build",
+            "command": "nice -n 10 ./gradlew assembleDebug --console=plain",
+            "group": { "kind": "build", "isDefault": true },
             "problemMatcher": []
         },
         {
             "label": "android: installDebug",
             "type": "shell",
-            "command": "${workspaceFolder}\\gradlew.bat",
-            "args": [
-                "installDebug",
-                "--console=plain"
-            ],
+            "command": "nice -n 10 ./gradlew installDebug --console=plain",
             "group": "build",
             "problemMatcher": []
         },
         {
             "label": "android: launch app",
             "type": "shell",
-            "command": "${env:LOCALAPPDATA}\\Android\\Sdk\\platform-tools\\adb.exe",
-            "args": [
-                "shell",
-                "am",
-                "start",
-                "-n",
-                "com.aiproject.musicplayer/.MainActivity"
-            ],
-            "problemMatcher": []
-        },
-        {
-            "label": "android: prepare debugger attach",
-            "type": "shell",
-            "command": "powershell",
-            "args": [
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}\\.vscode\\android-debug.ps1"
-            ],
-            "dependsOn": [
-                "android: installDebug"
-            ],
+            "command": "${env:HOME}/Android/Sdk/platform-tools/adb shell am start -n com.aiproject.musicplayer/.MainActivity",
             "problemMatcher": []
         },
         {
             "label": "android: logcat app",
             "type": "shell",
-            "command": "powershell",
-            "args": [
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                "& \"${env:LOCALAPPDATA}\\Android\\Sdk\\platform-tools\\adb.exe\" logcat --pid=$(& \"${env:LOCALAPPDATA}\\Android\\Sdk\\platform-tools\\adb.exe\" shell pidof -s com.aiproject.musicplayer)"
-            ],
+            "command": "adb=${env:HOME}/Android/Sdk/platform-tools/adb; $adb logcat --pid=$($adb shell pidof -s com.aiproject.musicplayer)",
             "isBackground": true,
+            "problemMatcher": []
+        },
+        {
+            "label": "android: prepare debugger attach",
+            "type": "shell",
+            "command": "${workspaceFolder}/scripts/android-debug.sh",
+            "dependsOn": ["android: installDebug"],
+            "problemMatcher": []
+        },
+        {
+            "label": "test: native engine",
+            "type": "shell",
+            "command": "nice -n 10 bash tests/native/run.sh",
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "test: JVM + lint",
+            "type": "shell",
+            "command": "nice -n 10 ./gradlew testDebugUnitTest lintDebug --console=plain",
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "test: fuzz decoders (10 min)",
+            "type": "shell",
+            "command": "nice -n 10 bash tests/fuzz/run.sh 600",
+            "group": "test",
             "problemMatcher": []
         }
     ]
