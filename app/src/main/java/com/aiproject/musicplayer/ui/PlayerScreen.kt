@@ -1,5 +1,15 @@
 package com.aiproject.musicplayer.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -81,7 +91,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun PlayerScreen(
     state: PlayerState,
-    position: PlaybackPosition,
+    position: () -> PlaybackPosition,
     commands: PlayerCommands,
     onOpenLibrary: () -> Unit,
     onOpenSound: () -> Unit,
@@ -109,7 +119,7 @@ fun PlayerScreen(
                             context.resources.getQuantityString(R.plurals.track_count, state.tracks.size, state.tracks.size),
                             TimeFormat.span(state.totalDurationMs),
                         ).filter { it.isNotEmpty() }.joinToString("  ·  "),
-                        style = Aw.mono, color = aw.muted,
+                        style = Aw.mono, color = aw.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -196,13 +206,13 @@ fun PlayerScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NowPlaying(state: PlayerState, position: PlaybackPosition, commands: PlayerCommands, onOpenSound: () -> Unit) {
+private fun NowPlaying(state: PlayerState, position: () -> PlaybackPosition, commands: PlayerCommands, onOpenSound: () -> Unit) {
     val aw = Aw.colors
     val track = state.current
     val output = rememberOutputInfo()
     var showLyrics by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Eyebrow(
                 if (track != null) {
                     stringResource(R.string.now_playing) + "  ·  %02d / %02d".format(state.currentIndex + 1, state.tracks.size)
@@ -236,9 +246,9 @@ private fun NowPlaying(state: PlayerState, position: PlaybackPosition, commands:
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            state.format?.let { format ->
+        state.format?.let { format ->
+            Spacer(Modifier.height(12.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 FormatText.chips(format).forEach { chip ->
                     ToneChip(chip, if (chip.startsWith("DSD")) aw.amber else aw.cyan)
                 }
@@ -255,7 +265,6 @@ private fun NowPlaying(state: PlayerState, position: PlaybackPosition, commands:
                     FormatText.output(format).takeIf { it.isNotEmpty() }?.let { ToneChip(it, aw.muted) }
                 }
             }
-            if (state.settings.speed != 1f) ToneChip("%.2f×".format(state.settings.speed), aw.amber)
         }
         output.device?.let { device ->
             Spacer(Modifier.height(8.dp))
@@ -267,16 +276,23 @@ private fun NowPlaying(state: PlayerState, position: PlaybackPosition, commands:
         Spacer(Modifier.height(16.dp))
         SpectrumView(state.isPlaying, commands)
         Spacer(Modifier.height(12.dp))
-        SeekBar(position, commands)
+        SeekBar(track?.uri, position, commands)
         Spacer(Modifier.height(10.dp))
         Transport(state, commands)
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AwButton("%.2f×".format(state.settings.speed), onOpenSound, Modifier.weight(1f))
+            val speed = "%.2f×".format(state.settings.speed)
             AwButton(
-                stringResource(if (state.settings.contentMode == ContentMode.BOOKS) R.string.mode_books else R.string.mode_music),
-                { commands.setContentMode(if (state.settings.contentMode == ContentMode.BOOKS) ContentMode.MUSIC else ContentMode.BOOKS) },
+                speed, onOpenSound, Modifier.weight(1f),
+                tone = if (state.settings.speed != 1f) aw.amber else null,
+                contentDescription = stringResource(R.string.speed) + " " + speed,
+            )
+            val books = state.settings.contentMode == ContentMode.BOOKS
+            AwButton(
+                stringResource(if (books) R.string.mode_books else R.string.mode_music),
+                { commands.setContentMode(if (books) ContentMode.MUSIC else ContentMode.BOOKS) },
                 Modifier.weight(1f),
+                tone = if (books) aw.violet else null,
             )
             AwButton(
                 stringResource(if (state.settings.eq.enabled) R.string.eq_on else R.string.eq_off),
@@ -292,21 +308,25 @@ private fun NowPlaying(state: PlayerState, position: PlaybackPosition, commands:
 }
 
 @Composable
-private fun LyricsPanel(track: Track?, position: PlaybackPosition) {
+private fun LyricsPanel(track: Track?, position: () -> PlaybackPosition) {
     val aw = Aw.colors
     val context = LocalContext.current
     val preview = LocalInspectionMode.current
+    // Loading until the loader answers: "No lyrics" only when there are none.
+    var loading by remember(track?.uri) { mutableStateOf(!preview && track != null) }
     val lyrics by produceState<Lyrics?>(null, track?.uri) {
         value = if (preview || track == null) null else runCatching { LyricsLoader.load(context, track.uri) }.getOrNull()
+        loading = false
     }
     Box(Modifier.fillMaxWidth().border(1.dp, aw.line).padding(horizontal = 14.dp, vertical = 10.dp)) {
         when (val l = lyrics) {
-            null -> Text(stringResource(R.string.no_lyrics), style = Aw.small, color = aw.muted)
+            null -> Text(stringResource(if (loading) R.string.loading else R.string.no_lyrics), style = Aw.small, color = aw.muted)
             is Lyrics.Plain -> Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
                 Text(l.text, style = Aw.body, color = aw.text)
             }
             is Lyrics.Synced -> {
-                val current = l.indexAt(position.positionMs)
+                // Recomposes when the line changes, not on every position tick.
+                val current by remember(l) { derivedStateOf { l.indexAt(position().positionMs) } }
                 val list = rememberLazyListState()
                 LaunchedEffect(current) { if (current >= 0) list.animateScrollToItem((current - 2).coerceAtLeast(0)) }
                 LazyColumn(Modifier.fillMaxWidth().height(240.dp), state = list) {
@@ -330,40 +350,61 @@ private fun LyricsPanel(track: Track?, position: PlaybackPosition) {
 
 @Composable
 private fun SpectrumView(isPlaying: Boolean, commands: PlayerCommands) {
-    var bands by remember { mutableStateOf(FloatArray(BANDS).also(commands::readSpectrum)) }
+    // One buffer filled in place; the frame counter is read only while drawing,
+    // so 30 frames a second redraw the canvas without recomposing anything.
+    val bands = remember { FloatArray(BANDS).also(commands::readSpectrum) }
+    var frame by remember { mutableIntStateOf(0) }
+    var wasPlaying by remember { mutableStateOf(false) }
     LaunchedEffect(isPlaying) {
-        val buffer = FloatArray(BANDS)
+        if (isPlaying) wasPlaying = true
+        if (!wasPlaying) return@LaunchedEffect   // idle since launch: nothing to let fall
         // Keep polling briefly after a pause so the bars fall instead of freezing.
         var tail = 45
         while (isActive && (isPlaying || tail-- > 0)) {
-            commands.readSpectrum(buffer)
-            bands = buffer.copyOf()
+            commands.readSpectrum(bands)
+            frame++
             delay(33L)
         }
     }
-    PixelSpectrum(bands, Modifier.fillMaxWidth().height(64.dp))
+    PixelSpectrum(bands, Modifier.fillMaxWidth().height(64.dp), frame = { frame })
 }
 
 @Composable
-private fun SeekBar(position: PlaybackPosition, commands: PlayerCommands) {
+private fun SeekBar(trackUri: String?, position: () -> PlaybackPosition, commands: PlayerCommands) {
     val aw = Aw.colors
-    var dragging by remember { mutableStateOf<Float?>(null) }
-    val duration = position.durationMs.coerceAtLeast(1L).toFloat()
-    val shown = dragging ?: position.positionMs.toFloat()
+    val resources = LocalResources.current
+    // Keyed to the track: a drag or seek started on one track never lands on the next.
+    var dragging by remember(trackUri) { mutableStateOf<Float?>(null) }
+    // After release, show the target until the player reports a position near it
+    // (or a moment has passed), instead of snapping back for a frame or two.
+    var pending by remember(trackUri) { mutableStateOf<Long?>(null) }
+    val p = position()
+    pending?.let { target ->
+        if (kotlin.math.abs(p.positionMs - target) < SEEK_SETTLED_MS) SideEffect { pending = null }
+    }
+    LaunchedEffect(pending) {
+        if (pending != null) { delay(SEEK_PENDING_MAX_MS); pending = null }
+    }
+    val duration = p.durationMs.coerceAtLeast(1L).toFloat()
+    val shown = dragging ?: pending?.toFloat() ?: p.positionMs.toFloat()
     PixelSlider(
         value = shown,
         onValueChange = { dragging = it },
         valueRange = 0f..duration,
         onValueChangeFinished = {
-            dragging?.let { commands.seekTo(it.toLong()) }
+            dragging?.let { target ->
+                pending = target.toLong()
+                commands.seekTo(target.toLong())
+            }
             dragging = null
         },
-        enabled = position.durationMs > 0L,
+        enabled = p.durationMs > 0L,
+        stateDescription = resources.getString(R.string.seek_state, TimeFormat.clock(shown.toLong()), TimeFormat.clock(p.durationMs)),
     )
     Row(Modifier.fillMaxWidth()) {
         Text(TimeFormat.clock(shown.toLong()), style = Aw.mono, color = aw.text)
         Spacer(Modifier.weight(1f))
-        Text(TimeFormat.clock(position.durationMs), style = Aw.mono, color = aw.muted)
+        Text(TimeFormat.clock(p.durationMs), style = Aw.mono, color = aw.muted)
     }
 }
 
@@ -371,19 +412,29 @@ private fun SeekBar(position: PlaybackPosition, commands: PlayerCommands) {
 private fun Transport(state: PlayerState, commands: PlayerCommands) {
     val aw = Aw.colors
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        val hasTracks = state.tracks.isNotEmpty()
         SquareIconButton(
             Icons.Outlined.Shuffle, stringResource(R.string.shuffle), { commands.setShuffle(!state.shuffle) },
             tint = if (state.shuffle) aw.cyan else aw.muted,
+            // Not by colour alone: an underline when on, and the state for TalkBack.
+            modifier = if (state.shuffle) Modifier.activeMark(aw.cyan) else Modifier,
+            stateDescription = stringResource(if (state.shuffle) R.string.on else R.string.off),
         )
-        SquareIconButton(PixelIcons.Previous, stringResource(R.string.action_previous), commands::previous, size = 52.dp, iconSize = 26.dp)
+        SquareIconButton(
+            PixelIcons.Previous, stringResource(R.string.action_previous), commands::previous, size = 52.dp, iconSize = 26.dp,
+            enabled = hasTracks,
+        )
         SquareIconButton(
             if (state.isPlaying) PixelIcons.Pause else PixelIcons.Play,
             stringResource(if (state.isPlaying) R.string.action_pause else R.string.action_play),
             commands::togglePlayPause,
             size = 72.dp, iconSize = 32.dp, outlined = true, glow = aw.cyan,
-            enabled = state.tracks.isNotEmpty(),
+            enabled = hasTracks,
         )
-        SquareIconButton(PixelIcons.Next, stringResource(R.string.action_next), commands::next, size = 52.dp, iconSize = 26.dp)
+        SquareIconButton(
+            PixelIcons.Next, stringResource(R.string.action_next), commands::next, size = 52.dp, iconSize = 26.dp,
+            enabled = hasTracks,
+        )
         SquareIconButton(
             if (state.settings.repeat == RepeatMode.ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
             stringResource(
@@ -395,6 +446,7 @@ private fun Transport(state: PlayerState, commands: PlayerCommands) {
             ),
             commands::cycleRepeat,
             tint = if (state.settings.repeat == RepeatMode.OFF) aw.muted else aw.cyan,
+            modifier = if (state.settings.repeat != RepeatMode.OFF) Modifier.activeMark(aw.cyan) else Modifier,
         )
     }
 }
@@ -411,16 +463,20 @@ private fun QueueRow(
     modifier: Modifier = Modifier,
 ) {
     val aw = Aw.colors
-    Box(modifier.fillMaxWidth().clickable(onClick = onClick)) {
+    val nowPlaying = stringResource(if (isPlaying) R.string.now_playing else R.string.paused)
+    Box(
+        modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick)
+            .then(if (isCurrent) Modifier.semantics { stateDescription = nowPlaying } else Modifier),
+    ) {
         if (isCurrent) {
             Box(Modifier.align(Alignment.CenterStart).width(2.dp).height(36.dp).pixelGlow(aw.cyan, aw.glow, 4.dp).background(aw.cyan))
         }
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(36.dp)) {
+            Box(Modifier.widthIn(min = 36.dp).padding(end = 8.dp)) {
                 if (isCurrent) {
                     Icon(if (isPlaying) PixelIcons.Play else PixelIcons.Pause, null, tint = aw.cyan, modifier = Modifier.size(14.dp))
                 } else {
-                    Text("%02d".format(index + 1), style = Aw.mono, color = aw.muted)
+                    Text("%02d".format(index + 1), style = Aw.mono, color = aw.muted, maxLines = 1, softWrap = false)
                 }
             }
             Column(Modifier.weight(1f)) {
@@ -438,10 +494,26 @@ private fun QueueRow(
                     .filter { it.isNotBlank() }.joinToString("  ·  ")
                 if (meta.isNotEmpty()) Text(meta, style = Aw.small, color = aw.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (played) Icon(Icons.Outlined.Check, stringResource(R.string.finished), tint = aw.muted, modifier = Modifier.size(16.dp))
-            SquareIconButton(Icons.Outlined.Close, stringResource(R.string.remove), onRemove, size = 40.dp, iconSize = 16.dp, tint = aw.muted)
+            if (played) {
+                Icon(
+                    Icons.Outlined.Check, stringResource(R.string.finished), tint = aw.muted,
+                    modifier = Modifier.padding(horizontal = 8.dp).size(16.dp),
+                )
+            }
+            SquareIconButton(
+                Icons.Outlined.Close, stringResource(R.string.remove_track, track.title), onRemove,
+                size = 48.dp, iconSize = 16.dp, tint = aw.muted,
+            )
         }
     }
 }
 
+/** A short tone underline under an active toggle, so "on" does not rely on colour alone. */
+private fun Modifier.activeMark(tone: Color) = drawBehind {
+    val w = 14.dp.toPx()
+    drawRect(tone, Offset((size.width - w) / 2, size.height - 3.dp.toPx()), Size(w, 2.dp.toPx()))
+}
+
 private const val BANDS = 32
+private const val SEEK_SETTLED_MS = 1_500L
+private const val SEEK_PENDING_MAX_MS = 1_200L

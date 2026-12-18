@@ -321,7 +321,7 @@ private fun AutoEqDialog(onDismiss: () -> Unit, onPick: (EqProfile) -> Unit) {
                     value = query, onValueChange = { query = it }, singleLine = true, textStyle = Aw.body,
                     placeholder = { Text(stringResource(R.string.eq_autoeq_hint), style = Aw.small, color = aw.muted) },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = aw.violet, unfocusedBorderColor = aw.line,
+                        focusedBorderColor = aw.violet, unfocusedBorderColor = aw.border,
                         focusedTextColor = aw.paper, unfocusedTextColor = aw.paper, cursorColor = aw.violet,
                     ),
                 )

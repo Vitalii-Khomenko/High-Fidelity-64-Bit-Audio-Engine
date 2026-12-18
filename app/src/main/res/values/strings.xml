@@ -44,6 +44,9 @@
     <string name="save">Save</string>
     <string name="clear">Clear</string>
     <string name="remove">Remove</string>
+    <string name="paused">Paused</string>
+    <string name="remove_track">Remove %1$s</string>
+    <string name="seek_state">%1$s of %2$s</string>
     <string name="finished">Finished</string>
     <string name="cancel">Cancel</string>
     <string name="save_playlist">Save playlist</string>

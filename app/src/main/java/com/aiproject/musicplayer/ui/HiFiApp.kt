@@ -78,13 +78,15 @@ fun HiFiApp(
             return@HiFiTheme
         }
         val state by service.state.collectAsState()
-        val position by service.position.collectAsState()
+        // Read through a lambda: a position tick then recomposes only what shows it
+        // (seek bar, lyrics, mini player), not the whole screen.
+        val positionState = service.position.collectAsState()
         val snackbar = remember { SnackbarHostState() }
         LaunchedEffect(service) {
             service.messages.collect { snackbar.showSnackbar(it) }
         }
         AppContent(
-            state, position, service, snackbar, themeMode, onThemeModeChange,
+            state, { positionState.value }, service, snackbar, themeMode, onThemeModeChange,
             playerRequests = playerRequests, keepScreenOn = keepScreenOn, onKeepScreenOnChange = onKeepScreenOnChange,
             onShareErrorLog = onShareErrorLog,
         )
@@ -95,7 +97,7 @@ fun HiFiApp(
 @Composable
 fun AppContent(
     state: PlayerState,
-    position: PlaybackPosition,
+    position: () -> PlaybackPosition,
     commands: PlayerCommands,
     snackbar: SnackbarHostState,
     themeMode: ThemeMode,
@@ -176,7 +178,13 @@ private fun SleepChip(endsAt: Long, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MiniPlayer(state: PlayerState, position: PlaybackPosition, onClick: () -> Unit, onToggle: () -> Unit) {
+private fun MiniClock(position: () -> PlaybackPosition) {
+    val p = position()
+    Text("${TimeFormat.clock(p.positionMs)} / ${TimeFormat.clock(p.durationMs)}", style = Aw.mono, color = Aw.colors.muted)
+}
+
+@Composable
+private fun MiniPlayer(state: PlayerState, position: () -> PlaybackPosition, onClick: () -> Unit, onToggle: () -> Unit) {
     val aw = Aw.colors
     Column {
         Box(Modifier.fillMaxWidth().height(1.dp).background(aw.line))
@@ -188,10 +196,7 @@ private fun MiniPlayer(state: PlayerState, position: PlaybackPosition, onClick: 
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(state.current?.title.orEmpty(), style = Aw.bodyStrong, color = aw.paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "${TimeFormat.clock(position.positionMs)} / ${TimeFormat.clock(position.durationMs)}",
-                    style = Aw.mono, color = aw.muted,
-                )
+                MiniClock(position)
             }
             SquareIconButton(
                 if (state.isPlaying) PixelIcons.Pause else PixelIcons.Play,

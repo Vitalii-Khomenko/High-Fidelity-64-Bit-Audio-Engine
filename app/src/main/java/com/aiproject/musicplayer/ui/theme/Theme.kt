@@ -34,7 +34,10 @@ data class AwColors(
     val head: Color,
     val text: Color,
     val muted: Color,
+    /** Passive hairlines (rules, dividers). */
     val line: Color,
+    /** Outlines of things that can be tapped: at least 3:1 against ink and raised (WCAG 1.4.11). */
+    val border: Color,
     val violet: Color,
     val amber: Color,
     val cyan: Color,
@@ -55,6 +58,7 @@ val DarkTokens = AwColors(
     text = Color(0xFFC9C6D3),
     muted = Color(0xFF8F8CA0),
     line = Color(0x24F4F0E9),
+    border = Color(0xFF67657A),
     violet = Color(0xFFAB9DFF),
     amber = Color(0xFFFFB95F),
     cyan = Color(0xFF62E4FF),
@@ -72,11 +76,13 @@ val LightTokens = AwColors(
     text = Color(0xFF3D3A49),
     muted = Color(0xFF625F72),
     line = Color(0x2917151F),
+    border = Color(0xFF858191),
     violet = Color(0xFF5B46E0),
-    amber = Color(0xFFB35A00),
-    cyan = Color(0xFF04779A),
+    // Amber and cyan text reach 4.5:1 on ink and raised (WCAG AA): 5.6:1.
+    amber = Color(0xFF9A4C00),
+    cyan = Color(0xFF00698A),
     washA = Color(0x125B46E0),
-    washB = Color(0x0F04779A),
+    washB = Color(0x0F00698A),
     glow = 0.32f,
 )
 
@@ -96,12 +102,13 @@ object Aw {
     )
 
     /** Uppercase, widely tracked label ("eyebrow" on the site). */
-    val eyebrow = TextStyle(fontFamily = Display, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.22.em)
-    val navLabel = TextStyle(fontFamily = Display, fontWeight = FontWeight.Medium, fontSize = 10.5.sp, letterSpacing = 0.18.em)
+    val eyebrow = TextStyle(fontFamily = Display, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 0.18.em)
+    val navLabel = TextStyle(fontFamily = Display, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 0.12.em)
     val title = TextStyle(fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 30.sp, letterSpacing = (-0.03).em)
     val heading = TextStyle(fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, lineHeight = 23.sp, letterSpacing = (-0.02).em)
     val wordmark = TextStyle(fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, letterSpacing = (-0.02).em)
-    val mono = TextStyle(fontFamily = Display, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 0.04.em)
+    /** Numbers (times, counts, formats): tabular digits, so a running clock does not jiggle. */
+    val mono = TextStyle(fontFamily = Display, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 0.04.em, fontFeatureSettings = "tnum")
     val body = TextStyle(fontFamily = Body, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 22.sp)
     val bodyStrong = TextStyle(fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp)
     val small = TextStyle(fontFamily = Body, fontWeight = FontWeight.Normal, fontSize = 13.5.sp, lineHeight = 18.sp)

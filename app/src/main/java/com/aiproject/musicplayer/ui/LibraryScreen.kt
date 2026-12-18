@@ -271,7 +271,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
         textStyle = Aw.body,
         shape = RectangleShape,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = aw.violet, unfocusedBorderColor = aw.line,
+            focusedBorderColor = aw.violet, unfocusedBorderColor = aw.border,
             focusedTextColor = aw.paper, unfocusedTextColor = aw.paper, cursorColor = aw.violet,
         ),
     )

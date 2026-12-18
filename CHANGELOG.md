@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.22.0 — 2026-12-18
+
+Design review with Gemini; each point was checked against the code first.
+
+- **Easier to hit:** every button, segment, slider and queue row is at least 48 dp tall. The queue's remove button grew from 40 to 48 dp.
+- **Contrast** (WCAG AA): in the light theme, amber and cyan text went from 4.3:1 to 5.6:1. Outlines of anything you can tap (buttons, segments, text fields, the slider track) use a new border colour with at least 3:1 in both themes; the hairline before was 1.4:1. Format chips have no outline any more, so a frame means "tap me".
+- **TalkBack:**
+  - Section titles are headings, and segments are a radio group.
+  - Shuffle and repeat say whether they are on; the seek bar reads "1:23 of 4:56".
+  - The playing queue row says "Now playing", and the remove button says which track it removes. The speed button says "Speed".
+  - Shuffle and repeat also show an underline when on, not only a colour.
+- **Steadier numbers:** times and counts use tabular digits, so the running clock no longer jiggles. Labels are 12 sp (were 10.5–11).
+- **Feedback:** buttons fill slightly while pressed and show a ring when focused from a keyboard. The slider thumb grows while it is dragged. A disabled play button no longer glows.
+- **Fixes:**
+  - After a seek, the slider no longer jumps back for a moment.
+  - A drag that is still held when the track changes no longer seeks the new track.
+  - Lyrics show "Loading" instead of "No lyrics" while they load.
+  - The section header's accent bar is 2 dp, as designed (it was clipped to 1 dp).
+  - No empty gap above the spectrum when nothing is loaded.
+  - Previous and Next are disabled with an empty queue.
+  - The speed shows once (on its button, amber when not 1.00×), and Books mode is violet.
+- **Less work while playing:** a position tick redraws only the seek bar, lyrics and mini player instead of the whole player screen. The spectrum redraws its canvas 30 times a second without recomposing anything.
+
 ## 0.21.1 — 2026-12-18
 
 - **CodeQL now reports every alert, vendored libraries included**, and each one is fixed or dismissed on GitHub with a reason. Before, alerts in vendored code were filtered out unseen. Reviewing them found two real defects, both fixed (`src/decoders/DR_LIBS_CHANGES.md`):

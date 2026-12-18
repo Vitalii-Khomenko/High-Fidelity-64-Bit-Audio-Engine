@@ -38,7 +38,7 @@ fun TextInputDialog(
                 singleLine = true,
                 textStyle = Aw.body,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = aw.cyan, unfocusedBorderColor = aw.line,
+                    focusedBorderColor = aw.cyan, unfocusedBorderColor = aw.border,
                     focusedTextColor = aw.paper, unfocusedTextColor = aw.paper, cursorColor = aw.cyan,
                     focusedLabelColor = aw.cyan, unfocusedLabelColor = aw.muted,
                 ),

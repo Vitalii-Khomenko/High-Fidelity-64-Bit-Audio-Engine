@@ -5,7 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +42,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -91,13 +99,17 @@ fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = Aw.color
 fun SectionHeader(index: String, title: String, tone: Color, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
     val aw = Aw.colors
     Column(modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(aw.line)) {
+        // 2dp tall, so the tone bar is not clipped to the 1dp hairline it sits on.
+        Box(Modifier.fillMaxWidth().height(2.dp)) {
+            Box(Modifier.fillMaxWidth().height(1.dp).align(Alignment.CenterStart).background(aw.line))
             Box(Modifier.width(72.dp).height(2.dp).pixelGlow(tone, aw.glow, 6.dp).background(tone))
         }
         Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(index, style = Aw.eyebrow, color = aw.muted)
-            Spacer(Modifier.width(12.dp))
-            Text(title.uppercase(), style = Aw.eyebrow, color = tone, modifier = Modifier.weight(1f), maxLines = 1)
+            Row(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
+                Text(index, style = Aw.eyebrow, color = aw.muted)
+                Spacer(Modifier.width(12.dp))
+                Text(title.uppercase(), style = Aw.eyebrow, color = tone, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             trailing()
         }
     }
@@ -111,23 +123,28 @@ fun AwButton(
     tone: Color? = null,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    /** For TalkBack when the label alone does not say what the button does ("1.00×"). */
+    contentDescription: String? = null,
 ) {
     val aw = Aw.colors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val focused by interaction.collectIsFocusedAsState()
     val border = when {
         !enabled -> aw.line
+        focused -> aw.cyan
         pressed -> aw.paper
-        tone != null -> tone.copy(alpha = 0.6f)
-        else -> aw.line
+        else -> tone ?: aw.border
     }
     val content = if (enabled) tone ?: aw.paper else aw.muted.copy(alpha = 0.5f)
     Row(
         modifier
-            .heightIn(min = 40.dp)
-            .border(1.dp, border)
+            .heightIn(min = 48.dp)
+            .background(if (pressed && enabled) (tone ?: aw.paper).copy(alpha = 0.14f) else Color.Transparent)
+            .border(if (focused) 2.dp else 1.dp, border)
             .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -135,7 +152,7 @@ fun AwButton(
             Icon(icon, null, tint = content, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text.uppercase(), style = Aw.navLabel, color = content, maxLines = 1)
+        Text(text.uppercase(), style = Aw.navLabel, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -145,19 +162,29 @@ fun SquareIconButton(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 44.dp,
+    size: Dp = 48.dp,
     iconSize: Dp = 22.dp,
     tint: Color = Aw.colors.paper,
     outlined: Boolean = false,
     glow: Color? = null,
     enabled: Boolean = true,
+    /** A toggle's state for TalkBack ("On", "Repeat all"); its colour alone does not reach everyone. */
+    stateDescription: String? = null,
 ) {
     val aw = Aw.colors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val focused by interaction.collectIsFocusedAsState()
     var m = modifier.size(size)
-    if (glow != null) m = m.pixelGlow(glow, aw.glow, 10.dp).background(aw.ink)
-    if (outlined || pressed) m = m.border(1.dp, if (pressed) aw.paper else glow ?: aw.line)
+    // A disabled button neither glows nor wears its accent: it must not look tappable.
+    if (glow != null && enabled) m = m.pixelGlow(glow, aw.glow, 10.dp).background(aw.ink)
+    if (pressed && enabled) m = m.background(aw.paper.copy(alpha = 0.14f))
+    when {
+        focused -> m = m.border(2.dp, aw.cyan)
+        pressed && enabled -> m = m.border(1.dp, aw.paper)
+        outlined -> m = m.border(1.dp, if (enabled) glow ?: aw.border else aw.line)
+    }
+    if (stateDescription != null) m = m.semantics { this.stateDescription = stateDescription }
     Box(
         m.clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -168,13 +195,13 @@ fun SquareIconButton(
 
 @Composable
 fun ToneChip(text: String, tone: Color, modifier: Modifier = Modifier) {
+    // No border: square outlines mean "tap me" (buttons); a chip only informs.
     Box(
         modifier
-            .border(1.dp, tone.copy(alpha = 0.45f))
-            .background(tone.copy(alpha = 0.08f))
+            .background(tone.copy(alpha = 0.12f))
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
-        Text(text, style = Aw.mono, color = tone, maxLines = 1)
+        Text(text, style = Aw.mono, color = tone, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -189,23 +216,26 @@ fun <T> Segmented(
     tone: Color = Aw.colors.cyan,
 ) {
     val aw = Aw.colors
-    Row(modifier.fillMaxWidth().border(1.dp, aw.line)) {
+    Row(modifier.fillMaxWidth().border(1.dp, aw.border).selectableGroup()) {
         options.forEachIndexed { i, option ->
             val isSelected = option == selected
             Box(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = 40.dp)
+                    .heightIn(min = 48.dp)
                     .background(if (isSelected) tone.copy(alpha = 0.12f) else Color.Transparent)
-                    .clickable(role = Role.RadioButton) { onSelect(option) }
+                    .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(option) }
                     .drawBehind {
-                        if (i > 0) drawRect(aw.line, Offset.Zero, Size(1.dp.toPx(), size.height))
+                        if (i > 0) drawRect(aw.border, Offset.Zero, Size(1.dp.toPx(), size.height))
                         if (isSelected) drawRect(tone, Offset.Zero, Size(size.width, 2.dp.toPx()))
                     }
                     .padding(horizontal = 6.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label(option).uppercase(), style = Aw.navLabel, color = if (isSelected) tone else aw.muted, maxLines = 1)
+                Text(
+                    label(option).uppercase(), style = Aw.navLabel, color = if (isSelected) tone else aw.muted,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -222,9 +252,14 @@ fun PixelSlider(
     onValueChangeFinished: (() -> Unit)? = null,
     tone: Color = Aw.colors.cyan,
     enabled: Boolean = true,
+    /** What TalkBack reads instead of a percentage ("1:23 of 4:56"). */
+    stateDescription: String? = null,
 ) {
     val aw = Aw.colors
     val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val dragged by interaction.collectIsDraggedAsState()
+    val active = enabled && (pressed || dragged)
     // Material3 1.5 draws custom thumbs and tracks only from a SliderState. The
     // caller owns the value: the state mirrors it and reports drags back.
     val coerced = value.coerceIn(valueRange.start, valueRange.endInclusive)
@@ -233,19 +268,27 @@ fun PixelSlider(
     Slider(
         state = state,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth().height(32.dp),
+        // 48dp touch height; the track and thumb are drawn centred in it.
+        modifier = modifier.fillMaxWidth().height(48.dp)
+            .then(if (stateDescription != null) Modifier.semantics { this.stateDescription = stateDescription } else Modifier),
         enabled = enabled,
         onValueChangeFinished = onValueChangeFinished,
         interactionSource = interaction,
         thumb = { _ ->
-            Box(Modifier.size(12.dp).pixelGlow(aw.paper, aw.glow, 5.dp).background(if (enabled) aw.paper else aw.muted))
+            // Grows and takes the tone while held, so a drag can be felt under the finger.
+            val glowColor = if (active) tone else aw.paper
+            Box(
+                Modifier.size(if (active) 16.dp else 12.dp)
+                    .pixelGlow(glowColor, aw.glow, if (active) 8.dp else 5.dp)
+                    .background(if (enabled) aw.paper else aw.muted),
+            )
         },
         track = { state ->
             val fraction = state.coercedValueAsFraction
             Canvas(Modifier.fillMaxWidth().height(12.dp)) {
                 val y = size.height / 2
-                drawRect(aw.line, Offset(0f, y - 0.5.dp.toPx()), Size(size.width, 1.dp.toPx()))
-                drawRect(if (enabled) tone else aw.muted, Offset(0f, y - 1.dp.toPx()), Size(size.width * fraction, 2.dp.toPx()))
+                drawRect(aw.border, Offset(0f, y - 1.dp.toPx()), Size(size.width, 2.dp.toPx()))
+                drawRect(if (enabled) tone else aw.muted, Offset(0f, y - 1.5.dp.toPx()), Size(size.width * fraction, 3.dp.toPx()))
             }
         },
         colors = SliderDefaults.colors(),
@@ -254,9 +297,10 @@ fun PixelSlider(
 
 /** Visualiser: stacked square blocks, tone at the bottom fading to paper at the top. */
 @Composable
-fun PixelSpectrum(bands: FloatArray, modifier: Modifier = Modifier, tone: Color = Aw.colors.cyan) {
+fun PixelSpectrum(bands: FloatArray, modifier: Modifier = Modifier, tone: Color = Aw.colors.cyan, frame: () -> Int = { 0 }) {
     val aw = Aw.colors
     Canvas(modifier) {
+        frame()   // read while drawing: a new frame redraws without recomposing
         val n = bands.size
         if (n == 0) return@Canvas
         val gap = 2.dp.toPx()

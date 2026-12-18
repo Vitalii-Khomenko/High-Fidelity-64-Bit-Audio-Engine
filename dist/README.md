@@ -7,8 +7,8 @@ This folder always holds exactly one APK: the current one.
 
 | | |
 |---|---|
-| Version | 0.21.1 (2110) |
-| SHA-256 | `72bfd3597aa976f8766a22ff502af6cab5290da7ecb7b844b65aa16313594828` |
+| Version | 0.22.0 (2200) |
+| SHA-256 | `e28424df5198100771d18f11edb6b3c402af70157117ec1b2140fa11e90f5d09` |
 
 Install: `adb install -r dist/HiFi-Player-audit.apk`
 

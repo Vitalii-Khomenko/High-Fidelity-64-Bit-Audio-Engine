@@ -182,5 +182,12 @@ non-player tabs. The look follows airwitech.com: tokens in
 strength per theme), Sora for display text and labels, Source Sans 3 for body
 text (Latin + Cyrillic subset), square shapes, pixel glyph icons
 (`ui/components/PixelIcons.kt`) and section headers with a glowing tone bar.
-`AppContent` renders the whole UI from plain state, which is how the
+`AppContent` renders the whole UI from plain state (the playback position as
+a lambda, so a tick recomposes only what shows it), which is how the
 screenshots in `docs/screenshots` were produced.
+
+Rules the components keep (`ui/components/Components.kt`): touch targets of at
+least 48 dp; `line` for passive hairlines, `border` (at least 3:1 against the
+background) for anything tappable, no outline on information-only chips; text
+colours at least 4.5:1 in both themes; toggles state their state for TalkBack
+and do not rely on colour alone; numbers in `Aw.mono` use tabular digits.
