@@ -69,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -369,6 +370,7 @@ private fun FoldersHome(state: PlayerState, commands: PlayerCommands, onOpen: (L
 private fun IndexedFolderPage(folder: LibraryIndex.Folder, commands: PlayerCommands, onPlayed: () -> Unit, onBack: () -> Unit) {
     val aw = Aw.colors
     val context = LocalContext.current
+    val resources = LocalResources.current
     val index = rememberLibraryIndex()
     var tracks by remember(folder.uri) { mutableStateOf<List<Track>?>(null) }
     LaunchedEffect(folder.uri) { tracks = index?.folderTracks(folder.uri).orEmpty() }
@@ -403,7 +405,7 @@ private fun IndexedFolderPage(folder: LibraryIndex.Folder, commands: PlayerComma
                 AwButton(stringResource(R.string.play_all), { play(commands, list, 0, false); onPlayed() }, Modifier.weight(1f), tone = aw.violet, enabled = list.isNotEmpty())
                 AwButton(stringResource(R.string.shuffle), { play(commands, list, 0, true); onPlayed() }, Modifier.weight(1f), enabled = list.isNotEmpty())
                 AwButton(stringResource(R.string.add), {
-                    Toast.makeText(context, context.getString(R.string.added_tracks, commands.addTracks(list), folder.name), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, resources.getString(R.string.added_tracks, commands.addTracks(list), folder.name), Toast.LENGTH_SHORT).show()
                 }, Modifier.weight(1f), enabled = list.isNotEmpty())
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(aw.line))
@@ -418,7 +420,7 @@ private fun IndexedFolderPage(folder: LibraryIndex.Folder, commands: PlayerComma
                 onPlayed()
             }, onAdd = {
                 val added = commands.addTracks(listOf(track))
-                Toast.makeText(context, if (added > 0) context.getString(R.string.added_one, track.title) else context.getString(R.string.already_queued), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, if (added > 0) resources.getString(R.string.added_one, track.title) else resources.getString(R.string.already_queued), Toast.LENGTH_SHORT).show()
             })
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -436,6 +438,7 @@ private fun play(commands: PlayerCommands, tracks: List<Track>, start: Int, shuf
 private fun AlbumPage(page: LibraryPage.Album, commands: PlayerCommands, onPlayed: () -> Unit, onBack: () -> Unit) {
     val aw = Aw.colors
     val context = LocalContext.current
+    val resources = LocalResources.current
     val index = rememberLibraryIndex()
     val album = page.album
     var tracks by remember(album.albumKey) { mutableStateOf<List<Track>?>(null) }
@@ -471,7 +474,7 @@ private fun AlbumPage(page: LibraryPage.Album, commands: PlayerCommands, onPlaye
                 AwButton(stringResource(R.string.play_all), { play(commands, list, 0, false); onPlayed() }, Modifier.weight(1f), tone = aw.violet, enabled = list.isNotEmpty())
                 AwButton(stringResource(R.string.shuffle), { play(commands, list, 0, true); onPlayed() }, Modifier.weight(1f), enabled = list.isNotEmpty())
                 AwButton(stringResource(R.string.add), {
-                    Toast.makeText(context, context.getString(R.string.added_tracks, commands.addTracks(list), album.albumTitle), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, resources.getString(R.string.added_tracks, commands.addTracks(list), album.albumTitle), Toast.LENGTH_SHORT).show()
                 }, Modifier.weight(1f), enabled = list.isNotEmpty())
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(aw.line))
@@ -485,7 +488,7 @@ private fun AlbumPage(page: LibraryPage.Album, commands: PlayerCommands, onPlaye
                 onPlayed()
             }, onAdd = {
                 val added = commands.addTracks(listOf(track))
-                Toast.makeText(context, if (added > 0) context.getString(R.string.added_one, track.title) else context.getString(R.string.already_queued), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, if (added > 0) resources.getString(R.string.added_one, track.title) else resources.getString(R.string.already_queued), Toast.LENGTH_SHORT).show()
             })
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -569,6 +572,7 @@ private fun LibraryTrackRow(track: Track, showArtist: Boolean, number: Int? = nu
 private fun SourcesHome(state: PlayerState, commands: PlayerCommands, onPlayed: () -> Unit, onOpen: (LibraryPage) -> Unit) {
     val aw = Aw.colors
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var folders by remember { mutableStateOf(LibraryFolders.load(context)) }
     var accessible by remember { mutableStateOf(LibraryFolders.accessibleUris(context)) }
@@ -590,7 +594,7 @@ private fun SourcesHome(state: PlayerState, commands: PlayerCommands, onPlayed: 
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
-            toast(context.getString(R.string.playlist_error))
+            toast(resources.getString(R.string.playlist_error))
         }
     }
 
@@ -605,7 +609,7 @@ private fun SourcesHome(state: PlayerState, commands: PlayerCommands, onPlayed: 
             val added = LibraryFolders.add(context, uri)
             folders = LibraryFolders.load(context)
             accessible = LibraryFolders.accessibleUris(context)
-            if (!added.persisted) toast(context.getString(R.string.folder_access_temporary, added.entry.label))
+            if (!added.persisted) toast(resources.getString(R.string.folder_access_temporary, added.entry.label))
             addFromFolder(added.entry, play = state.tracks.isEmpty())
             commands.updateLibrary()
         }
@@ -615,7 +619,7 @@ private fun SourcesHome(state: PlayerState, commands: PlayerCommands, onPlayed: 
 
     val mediaPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     val requestMedia = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) scanDevice() else toast(context.getString(R.string.permission_denied_media))
+        if (granted) scanDevice() else toast(resources.getString(R.string.permission_denied_media))
     }
 
     LazyColumn(Modifier.fillMaxSize()) {
@@ -711,7 +715,7 @@ private fun SourcesHome(state: PlayerState, commands: PlayerCommands, onPlayed: 
                     val tracks = playlistStore.tracks(playlist.id)
                     commands.setQueue(tracks, -1, false)
                     commands.setShuffle(playlist.shuffleEnabled)
-                    toast(context.getString(R.string.loaded_playlist, playlist.name, tracks.size))
+                    toast(resources.getString(R.string.loaded_playlist, playlist.name, tracks.size))
                     onPlayed()
                 }
             }) {
@@ -744,7 +748,7 @@ private fun SourcesHome(state: PlayerState, commands: PlayerCommands, onPlayed: 
                 saving = false
                 playlistOp {
                     playlistStore.save(name, state.tracks, state.shuffle)
-                    toast(context.getString(R.string.playlist_saved, name))
+                    toast(resources.getString(R.string.playlist_saved, name))
                 }
             })
     }
@@ -756,6 +760,7 @@ private fun SourcesHome(state: PlayerState, commands: PlayerCommands, onPlayed: 
 private fun FolderBrowser(page: LibraryPage.Folder, commands: PlayerCommands, onPlayed: () -> Unit, onNavigate: (LibraryPage) -> Unit) {
     val aw = Aw.colors
     val context = LocalContext.current
+    val resources = LocalResources.current
     val location = page.stack.last()
     val treeUri = remember(page.root) { Uri.parse(page.root.uriString) }
     var entries by remember(location) { mutableStateOf<List<BrowseEntry>?>(null) }
@@ -764,7 +769,7 @@ private fun FolderBrowser(page: LibraryPage.Folder, commands: PlayerCommands, on
         try {
             entries = withContext(Dispatchers.IO) { SafTreeScanner.listFolder(context.contentResolver, treeUri, location.documentId, location.label) }
         } catch (e: Exception) {
-            error = e.message ?: context.getString(R.string.cannot_open_folder)
+            error = e.message ?: resources.getString(R.string.cannot_open_folder)
             entries = emptyList()
         }
     }
@@ -798,7 +803,7 @@ private fun FolderBrowser(page: LibraryPage.Folder, commands: PlayerCommands, on
                     onPlayed()
                 }, onAdd = {
                     val added = commands.addTracks(listOf(track))
-                    Toast.makeText(context, if (added > 0) context.getString(R.string.added_one, track.title) else context.getString(R.string.already_queued), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, if (added > 0) resources.getString(R.string.added_one, track.title) else resources.getString(R.string.already_queued), Toast.LENGTH_SHORT).show()
                 })
             }
         }
@@ -811,6 +816,7 @@ private fun FolderBrowser(page: LibraryPage.Folder, commands: PlayerCommands, on
 private fun NetworkBrowser(page: LibraryPage.Network, commands: PlayerCommands, onPlayed: () -> Unit, onNavigate: (LibraryPage) -> Unit) {
     val aw = Aw.colors
     val context = LocalContext.current
+    val resources = LocalResources.current
     val containerId = page.stack.lastOrNull()?.id ?: "0"
     var content by remember(containerId) { mutableStateOf<DlnaPage?>(null) }
     var error by remember(containerId) { mutableStateOf<String?>(null) }
@@ -818,7 +824,7 @@ private fun NetworkBrowser(page: LibraryPage.Network, commands: PlayerCommands, 
         try {
             content = DlnaDiscovery.browse(page.server, containerId)
         } catch (e: Exception) {
-            error = e.message ?: context.getString(R.string.cannot_open_folder)
+            error = e.message ?: resources.getString(R.string.cannot_open_folder)
             content = DlnaPage(emptyList(), emptyList(), 0, 0)
         }
     }
@@ -835,7 +841,7 @@ private fun NetworkBrowser(page: LibraryPage.Network, commands: PlayerCommands, 
             AwButton(stringResource(R.string.play_all), { if (tracks.isNotEmpty()) { commands.setQueue(tracks, 0, true); onPlayed() } },
                 Modifier.weight(1f), tone = aw.cyan, enabled = tracks.isNotEmpty())
             AwButton(stringResource(R.string.add_all), {
-                Toast.makeText(context, context.getString(R.string.added_tracks, commands.addTracks(tracks), folder), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, resources.getString(R.string.added_tracks, commands.addTracks(tracks), folder), Toast.LENGTH_SHORT).show()
             }, Modifier.weight(1f), enabled = tracks.isNotEmpty())
         },
     ) {
@@ -847,7 +853,7 @@ private fun NetworkBrowser(page: LibraryPage.Network, commands: PlayerCommands, 
         itemsIndexed(tracks, key = { i, t -> "t-$i-${t.uri}" }) { index, track ->
             TrackRow(track, onPlay = { commands.setQueue(tracks, index, true); onPlayed() }, onAdd = {
                 val added = commands.addTracks(listOf(track))
-                Toast.makeText(context, if (added > 0) context.getString(R.string.added_one, track.title) else context.getString(R.string.already_queued), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, if (added > 0) resources.getString(R.string.added_one, track.title) else resources.getString(R.string.already_queued), Toast.LENGTH_SHORT).show()
             })
         }
     }

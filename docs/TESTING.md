@@ -154,8 +154,9 @@ settings, speed clamping, DSD labels, library folder serialisation.
 ```
 
 Needs a device or emulator: service queue commands and notification actions,
-SAF scanning through a test DocumentsProvider, DLNA browse and download
-against MockWebServer.
+the Android Auto browse root, SAF scanning through a fake DocumentsProvider
+(`app/src/debug`, disabled until the test enables it), DLNA browse and
+download against MockWebServer. All seven pass on the Galaxy A55 (0.21.0).
 
 ## Lint
 

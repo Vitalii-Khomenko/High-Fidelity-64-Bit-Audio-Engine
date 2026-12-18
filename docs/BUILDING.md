@@ -5,10 +5,12 @@
 | Component | Version |
 |---|---|
 | OS | Linux (the only supported development platform) |
-| JDK | 17 or 21 (Gradle 8.12 does not run on newer JDKs), e.g. `JAVA_HOME=/usr/lib/jvm/java-21-openjdk` |
-| Android Gradle Plugin | 8.7.3 |
-| Kotlin / Compose compiler | 1.9.25 / 1.5.15 (Compose BOM 2024.09.03) |
-| compileSdk / targetSdk / minSdk | 35 / 35 / 24 |
+| JDK | 21 (`JAVA_HOME=/usr/lib/jvm/java-21-openjdk`) |
+| Gradle | 9.9.4 (wrapper) |
+| Android Gradle Plugin | 9.5.3 (built-in Kotlin: the Kotlin plugin is only declared, not applied) |
+| Kotlin | 2.5.0, Compose compiler plugin 2.5.0, KSP 2.3.16 (Room) |
+| Compose BOM | 2026.12.00 (Material3 1.5) |
+| compileSdk / targetSdk / minSdk | 37.1 / 35 / 24 |
 | NDK | 28.2.13676358 (16 KiB page-size compatible) |
 | CMake | 3.22.1 |
 | Oboe | 1.9.3 (prefab) |

@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,6 +88,7 @@ fun PlayerScreen(
 ) {
     val aw = Aw.colors
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var askSave by remember { mutableStateOf(false) }
     var askClear by remember { mutableStateOf(false) }
@@ -170,11 +172,11 @@ fun PlayerScreen(
                 scope.launch {
                     val message = try {
                         PlaylistStore(MusicDatabase.getDatabase(context)).save(name, state.tracks, state.shuffle)
-                        context.getString(R.string.playlist_saved, name)
+                        resources.getString(R.string.playlist_saved, name)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        context.getString(R.string.playlist_error)
+                        resources.getString(R.string.playlist_error)
                     }
                     android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
                 }

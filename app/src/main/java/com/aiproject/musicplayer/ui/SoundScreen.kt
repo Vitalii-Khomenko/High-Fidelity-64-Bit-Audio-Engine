@@ -41,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.style.TextOverflow
 import com.aiproject.musicplayer.library.AutoEqCatalog
 import com.aiproject.musicplayer.library.AutoEqEntry
@@ -227,6 +228,7 @@ fun SoundScreen(state: PlayerState, commands: PlayerCommands) {
 private fun ParametricPanel(eq: EqSettings, commands: PlayerCommands) {
     val aw = Aw.colors
     val context = LocalContext.current
+    val resources = LocalResources.current
     var searching by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun apply(profile: EqProfile) = commands.setEq(eq.copy(enabled = true, mode = EqMode.PARAMETRIC, profile = profile))
@@ -244,7 +246,7 @@ private fun ParametricPanel(eq: EqSettings, commands: PlayerCommands) {
                 }.getOrNull()
             }
             if (profile != null) apply(profile)
-            else Toast.makeText(context, context.getString(R.string.eq_import_failed), Toast.LENGTH_LONG).show()
+            else Toast.makeText(context, resources.getString(R.string.eq_import_failed), Toast.LENGTH_LONG).show()
         }
     }
     val profile = eq.profile
@@ -293,6 +295,7 @@ private fun displayName(context: android.content.Context, uri: android.net.Uri):
 private fun AutoEqDialog(onDismiss: () -> Unit, onPick: (EqProfile) -> Unit) {
     val aw = Aw.colors
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<AutoEqEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -304,7 +307,7 @@ private fun AutoEqDialog(onDismiss: () -> Unit, onPick: (EqProfile) -> Unit) {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
-            error = context.getString(R.string.eq_autoeq_offline)
+            error = resources.getString(R.string.eq_autoeq_offline)
         }
     }
     val results = remember(entries, query) { AutoEqCatalog.search(entries.orEmpty(), query) }
@@ -335,7 +338,7 @@ private fun AutoEqDialog(onDismiss: () -> Unit, onPick: (EqProfile) -> Unit) {
                                         val profile = runCatching { AutoEqCatalog.profile(entry) }.getOrNull()
                                         busy = false
                                         if (profile != null) onPick(profile)
-                                        else error = context.getString(R.string.eq_import_failed)
+                                        else error = resources.getString(R.string.eq_import_failed)
                                     }
                                 }.padding(vertical = 8.dp),
                             ) {

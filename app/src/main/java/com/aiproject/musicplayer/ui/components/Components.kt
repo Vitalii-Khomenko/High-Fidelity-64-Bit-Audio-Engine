@@ -23,9 +23,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -223,20 +225,23 @@ fun PixelSlider(
 ) {
     val aw = Aw.colors
     val interaction = remember { MutableInteractionSource() }
+    // Material3 1.5 draws custom thumbs and tracks only from a SliderState. The
+    // caller owns the value: the state mirrors it and reports drags back.
+    val coerced = value.coerceIn(valueRange.start, valueRange.endInclusive)
+    val state = remember(valueRange) { SliderState(value = coerced, trackRange = valueRange) }
+    SideEffect { if (state.value != coerced) state.value = coerced }
     Slider(
-        value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+        state = state,
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth().height(32.dp),
         enabled = enabled,
-        valueRange = valueRange,
         onValueChangeFinished = onValueChangeFinished,
         interactionSource = interaction,
-        thumb = {
+        thumb = { _ ->
             Box(Modifier.size(12.dp).pixelGlow(aw.paper, aw.glow, 5.dp).background(if (enabled) aw.paper else aw.muted))
         },
         track = { state ->
-            val span = state.valueRange.endInclusive - state.valueRange.start
-            val fraction = if (span > 0f) (state.value - state.valueRange.start) / span else 0f
+            val fraction = state.coercedValueAsFraction
             Canvas(Modifier.fillMaxWidth().height(12.dp)) {
                 val y = size.height / 2
                 drawRect(aw.line, Offset(0f, y - 0.5.dp.toPx()), Size(size.width, 1.dp.toPx()))

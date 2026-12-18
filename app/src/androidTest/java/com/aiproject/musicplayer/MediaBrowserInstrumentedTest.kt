@@ -46,7 +46,7 @@ class MediaBrowserInstrumentedTest {
         }
         assertTrue(loaded.await(10, TimeUnit.SECONDS))
         assertEquals(
-            listOf(MediaId.Queue, MediaId.Playlists, MediaId.Folders),
+            listOf(MediaId.Queue, MediaId.Albums, MediaId.Artists, MediaId.Playlists, MediaId.Folders),
             children.map { MediaId.parse(it.mediaId) },
         )
         assertTrue(children.all { it.isBrowsable })

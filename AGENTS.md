@@ -26,7 +26,7 @@ app's own USB Audio Class driver. Used by two people; no store release.
 
 ## Environment (Linux only)
 
-- JDK 21: `export JAVA_HOME=/usr/lib/jvm/java-21-openjdk` before `./gradlew` (Gradle 8.12 does not run on newer JDKs).
+- JDK 21: `export JAVA_HOME=/usr/lib/jvm/java-21-openjdk` before `./gradlew`. Gradle 9.9, AGP 9.5 (built-in Kotlin), Kotlin 2.5, KSP for Room, compileSdk 37.1.
 - SDK `~/Android/Sdk` (in `local.properties`), NDK 28.2.13676358, CMake 3.22.1.
 - adb is not on PATH: `~/Android/Sdk/platform-tools/adb`.
 - Host tools: clang (with libFuzzer), sox, flac, lame, ffmpeg.

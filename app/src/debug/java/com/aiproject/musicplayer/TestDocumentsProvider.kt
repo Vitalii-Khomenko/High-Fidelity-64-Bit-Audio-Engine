@@ -18,7 +18,7 @@ class TestDocumentsProvider : DocumentsProvider() {
     override fun queryRoots(projection: Array<out String>?): Cursor {
         val cursor = MatrixCursor(resolveRootProjection(projection))
         cursor.addRow(
-            arrayOf(
+            arrayOf<Any?>(
                 ROOT_ID,
                 ROOT_ID,
                 "Test Library",
@@ -86,18 +86,19 @@ class TestDocumentsProvider : DocumentsProvider() {
     }
 
     private fun MatrixCursor.addNodeRow(node: Node) {
-        addRow(
-            arrayOf(
-                node.id,
-                node.name,
-                node.mimeType,
-                if (node.isDirectory) {
-                    DocumentsContract.Document.FLAG_DIR_PREFERS_LAST_MODIFIED
-                } else {
-                    DocumentsContract.Document.FLAG_SUPPORTS_THUMBNAIL
-                },
+        // By name: callers ask for their own columns (the scanner wants size and
+        // date too); add() skips any column that was not requested.
+        newRow()
+            .add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, node.id)
+            .add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, node.name)
+            .add(DocumentsContract.Document.COLUMN_MIME_TYPE, node.mimeType)
+            .add(
+                DocumentsContract.Document.COLUMN_FLAGS,
+                if (node.isDirectory) DocumentsContract.Document.FLAG_DIR_PREFERS_LAST_MODIFIED
+                else DocumentsContract.Document.FLAG_SUPPORTS_THUMBNAIL,
             )
-        )
+            .add(DocumentsContract.Document.COLUMN_SIZE, if (node.isDirectory) null else 1024L)
+            .add(DocumentsContract.Document.COLUMN_LAST_MODIFIED, 0L)
     }
 
     private fun resolveRootProjection(projection: Array<out String>?): Array<String> {

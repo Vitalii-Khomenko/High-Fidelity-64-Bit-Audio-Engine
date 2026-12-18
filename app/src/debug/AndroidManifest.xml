@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: a fake folder tree for SafTreeScannerInstrumentedTest.
+     Disabled (and without the DOCUMENTS_PROVIDER intent filter, so the system
+     picker never lists it); the test enables it while it runs. It is the app's
+     own provider, so the app reads it without MANAGE_DOCUMENTS. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name="com.aiproject.musicplayer.TestDocumentsProvider"
+            android:authorities="com.aiproject.musicplayer.testdocuments"
+            android:enabled="false"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS" />
+    </application>
+</manifest>
