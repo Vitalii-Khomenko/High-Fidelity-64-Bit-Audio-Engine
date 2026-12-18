@@ -10,6 +10,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "../core/AudioPlayer.h"
@@ -131,6 +132,30 @@ private:
     jmethodID m_method = nullptr;
 };
 
+/**
+ * Why the last load / loadNext on this thread failed, for the app's error log.
+ * The app reads it on the same (engine) thread right after the call.
+ */
+thread_local std::string t_loadError;
+
+const char* containerName(dec::Container c) {
+    static const char* const names[] = {"unknown", "FLAC", "Ogg FLAC", "Ogg Vorbis", "Ogg Opus", "Ogg (other)",
+                                        "RIFF/AIFF", "DSD", "MP3", "WavPack", "APE", "TTA", "MP4", "ADTS AAC",
+                                        "Matroska"};
+    const auto i = static_cast<size_t>(c);
+    return i < sizeof(names) / sizeof(names[0]) ? names[i] : "?";
+}
+
+/** Records why no decoder could open fd. */
+void noDecoder(int fd) {
+    struct stat st {};
+    const long long size = ::fstat(fd, &st) == 0 ? static_cast<long long>(st.st_size) : -1;
+    char text[160];
+    std::snprintf(text, sizeof(text), "no decoder opened it (looks like %s, %lld bytes)",
+                  containerName(dec::sniff(fd)), size);
+    t_loadError = text;
+}
+
 /** Opens fd with the right decoder; a CUE track becomes a range of the file. */
 std::unique_ptr<dec::IAudioDecoder> openDecoder(int fd, jlong startUs, jlong endUs, jlong streamId = 0) {
     return dec::RangeDecoder::wrap(dec::openDecoder(fd, stream(streamId)), startUs, endUs);
@@ -201,12 +226,18 @@ Java_com_aiproject_musicplayer_AudioEngine_nativeLoad(JNIEnv* env, jobject, jlon
     const Fallback fallback(env, fallbackGain);
     OwnedFd owned{fd};
     auto inst = instance(id);
-    if (fd < 0 || !inst) return JNI_FALSE;
+    t_loadError.clear();
+    if (fd < 0 || !inst) { t_loadError = fd < 0 ? "no file descriptor" : "engine released"; return JNI_FALSE; }
     inst->invalidateNext();  // any pre-load still being opened is stale now
     auto decoder = openDecoder(fd, startUs, endUs, streamId);
-    if (!decoder) return JNI_FALSE;
+    if (!decoder) { noDecoder(fd); return JNI_FALSE; }
     const double gain = gainFor(fd, replayGainMode, fallback.v);
-    return inst->player->load(std::move(decoder), gain) ? JNI_TRUE : JNI_FALSE;
+    char format[96];
+    std::snprintf(format, sizeof(format), "%u Hz, %u ch", static_cast<unsigned>(decoder->getSampleRate()),
+                  static_cast<unsigned>(decoder->getNumChannels()));
+    if (inst->player->load(std::move(decoder), gain)) return JNI_TRUE;
+    t_loadError = std::string("the player refused the track or the output did not open (") + format + ")";
+    return JNI_FALSE;
 }
 
 /** Takes ownership of fd. Ignored if load()/clearNext() happened meanwhile. */
@@ -216,10 +247,11 @@ Java_com_aiproject_musicplayer_AudioEngine_nativeLoadNext(JNIEnv* env, jobject, 
     const Fallback fallback(env, fallbackGain);
     OwnedFd owned{fd};
     auto inst = instance(id);
-    if (fd < 0 || !inst) return JNI_FALSE;
+    t_loadError.clear();
+    if (fd < 0 || !inst) { t_loadError = fd < 0 ? "no file descriptor" : "engine released"; return JNI_FALSE; }
     const uint64_t generation = inst->generation();
     auto decoder = openDecoder(fd, startUs, endUs, streamId);
-    if (!decoder) return JNI_FALSE;
+    if (!decoder) { noDecoder(fd); return JNI_FALSE; }
     const double gain = gainFor(fd, replayGainMode, fallback.v);
     {
         std::lock_guard<std::mutex> lock(inst->nextLock);
@@ -227,6 +259,11 @@ Java_com_aiproject_musicplayer_AudioEngine_nativeLoadNext(JNIEnv* env, jobject, 
         inst->player->setNext(std::move(decoder), gain);
     }
     return JNI_TRUE;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_aiproject_musicplayer_AudioEngine_nativeLastLoadError(JNIEnv* env, jobject) {
+    return env->NewStringUTF(t_loadError.c_str());
 }
 
 JNIEXPORT void JNICALL

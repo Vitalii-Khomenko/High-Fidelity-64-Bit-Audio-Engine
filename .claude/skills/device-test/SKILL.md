@@ -52,6 +52,7 @@ $ADB shell am start -a android.intent.action.VIEW \
 
 ## Crashes
 
+- The app's own error log comes first: `$ADB shell cat /sdcard/Android/data/com.aiproject.musicplayer/files/logs/errors.log` (crashes, earlier native crashes and ANRs reported by Android, tracks that failed and why, DLNA and USB failures). Native crash tombstones lie next to it as `exit-*-tombstone.pb`: `protoc --decode_raw`. `adb pull` the folder for a closer look.
 - `$ADB logcat -b crash -d` (Java and native). A native crash also leaves a tombstone line `*** *** ***` in `$ADB logcat -d`.
 - A missing pid on its own is not a crash. The first launch shows a permission dialog (*Nearby devices*), and with it the app process can disappear. Grant the permissions above first, and confirm a crash with a screenshot and the crash log.
 - To stress decoders on the phone, push files from `tests/fuzz/regressions/file` with an audio extension, open each one, tap the seek bar in several places, and check the crash log.

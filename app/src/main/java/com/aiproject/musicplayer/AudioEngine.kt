@@ -98,6 +98,9 @@ class AudioEngine {
         return openFd(context, uri)?.let { it to 0L }
     }
 
+    /** Why the last [load] / [loadNext] on this thread failed ("" if it did not). Call right after, on the same thread. */
+    fun lastLoadError(): String = nativeLastLoadError()
+
     fun clearNext() = nativeClearNext(id)
     fun play(): Boolean = nativePlay(id)
     fun pause() = nativePause(id)
@@ -180,6 +183,7 @@ class AudioEngine {
     private external fun nativeCreate(): Long
     private external fun nativeRelease(id: Long)
     private external fun nativeLoad(id: Long, fd: Int, replayGainMode: Int, startUs: Long, endUs: Long, fallbackGain: DoubleArray?, streamId: Long): Boolean
+    private external fun nativeLastLoadError(): String
     private external fun nativeLoadNext(id: Long, fd: Int, replayGainMode: Int, startUs: Long, endUs: Long, fallbackGain: DoubleArray?, streamId: Long): Boolean
     private external fun nativeClearNext(id: Long)
     private external fun nativePlay(id: Long): Boolean

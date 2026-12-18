@@ -63,6 +63,7 @@ fun HiFiApp(
     playerRequests: Int = 0,
     keepScreenOn: Boolean = false,
     onKeepScreenOnChange: (Boolean) -> Unit = {},
+    onShareErrorLog: () -> Unit = {},
 ) {
     HiFiTheme(themeMode) {
         val aw = Aw.colors
@@ -85,6 +86,7 @@ fun HiFiApp(
         AppContent(
             state, position, service, snackbar, themeMode, onThemeModeChange,
             playerRequests = playerRequests, keepScreenOn = keepScreenOn, onKeepScreenOnChange = onKeepScreenOnChange,
+            onShareErrorLog = onShareErrorLog,
         )
     }
 }
@@ -103,6 +105,7 @@ fun AppContent(
     playerRequests: Int = 0,
     keepScreenOn: Boolean = false,
     onKeepScreenOnChange: (Boolean) -> Unit = {},
+    onShareErrorLog: () -> Unit = {},
 ) {
     val aw = Aw.colors
     var tab by rememberSaveable { mutableStateOf(initialTab) }
@@ -120,7 +123,7 @@ fun AppContent(
                     Tab.PLAYER -> PlayerScreen(state, position, commands, onOpenLibrary = { tab = Tab.LIBRARY }, onOpenSound = { tab = Tab.SOUND })
                     Tab.LIBRARY -> LibraryScreen(state, commands, onPlayed = { tab = Tab.PLAYER })
                     Tab.SOUND -> SoundScreen(state, commands)
-                    Tab.SETTINGS -> SettingsScreen(state, commands, themeMode, onThemeModeChange, keepScreenOn, onKeepScreenOnChange)
+                    Tab.SETTINGS -> SettingsScreen(state, commands, themeMode, onThemeModeChange, keepScreenOn, onKeepScreenOnChange, onShareErrorLog)
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }

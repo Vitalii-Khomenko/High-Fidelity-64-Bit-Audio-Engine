@@ -43,7 +43,7 @@ Details: [docs/AUDIO_ENGINE.md](docs/AUDIO_ENGINE.md).
 - **Sound** — volume, speed and time-stretch profile, EQ (5 bands or parametric with AutoEQ), crossfeed, ReplayGain mode, loudness measurement, true-peak limiter.
 - **Widget** — home-screen player with cover and transport buttons.
 - **DLNA renderer** — optional: the phone shows up on the Wi-Fi as a player (UPnP MediaRenderer) that BubbleUPnP, foobar2000, Windows "Cast to device" or Kodi can send music to, with gapless next track, seek, volume and state events.
-- **Settings** — theme (system / dark / light), *Music* or *Books* listening mode (Books keeps a bookmark per file and marks finished chapters), sleep timer with a 30-second fade, and the signal path from file to device.
+- **Settings** — theme (system / dark / light), *Music* or *Books* listening mode (Books keeps a bookmark per file and marks finished chapters), sleep timer with a 30-second fade, the signal path from file to device, and *Share error log* (crashes and tracks that would not play are logged on the phone; nothing is sent unless you share it).
 
 Playback lives in a foreground service with a media session: notification,
 lock screen, headset and Bluetooth buttons, audio focus and "becoming noisy"

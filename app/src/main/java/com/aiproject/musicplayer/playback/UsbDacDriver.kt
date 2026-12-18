@@ -12,6 +12,7 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import com.aiproject.musicplayer.AudioEngine
+import com.aiproject.musicplayer.diag.ErrorLog
 import java.util.concurrent.Executor
 
 /** What the own USB driver is doing, for the settings screen. */
@@ -116,6 +117,7 @@ class UsbDacDriver(
         val descriptors = conn?.rawDescriptors
         if (conn == null || descriptors == null) {
             conn?.close()
+            ErrorLog.warn("usb", "${describe(dev)}: could not open it (connection ${if (conn == null) "refused" else "has no descriptors"})")
             update(UsbDriverState.Unsupported(label(dev)))
             return
         }
@@ -128,6 +130,9 @@ class UsbDacDriver(
                 if (connection !== conn) return@execute   // released meanwhile
                 if (info == null) {
                     connection = null
+                    // The descriptors are what the driver judged: enough to replay it in tests/native.
+                    ErrorLog.warn("usb", "${describe(dev)}: driver found no usable playback format; descriptors (${descriptors.size} bytes): " +
+                        descriptors.take(MAX_LOGGED_DESCRIPTOR_BYTES).joinToString("") { "%02x".format(it) })
                     update(UsbDriverState.Unsupported(label(dev)))
                 } else {
                     update(UsbDriverState.Active(label(dev), info))
@@ -151,6 +156,8 @@ class UsbDacDriver(
         onState(newState)
     }
 
+    private fun describe(dev: UsbDevice) = "\"${label(dev)}\" %04x:%04x".format(dev.vendorId, dev.productId)
+
     private fun label(dev: UsbDevice): String =
         listOfNotNull(dev.manufacturerName?.trim(), dev.productName?.trim()).filter { it.isNotEmpty() }.distinct()
             .joinToString(" ").ifEmpty { "USB DAC" }
@@ -162,6 +169,7 @@ class UsbDacDriver(
 
     companion object {
         private const val ACTION_PERMISSION = "com.aiproject.musicplayer.USB_DAC_PERMISSION"
+        private const val MAX_LOGGED_DESCRIPTOR_BYTES = 4096
 
         /** An Audio Class streaming interface with an isochronous OUT endpoint. */
         fun isAudioPlayback(dev: UsbDevice): Boolean = (0 until dev.interfaceCount).any { i ->

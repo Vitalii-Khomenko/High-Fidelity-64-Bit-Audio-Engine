@@ -187,6 +187,14 @@ of the browse tree (`connectedDebugAndroidTest`). For the real head unit:
 
 ## On real devices
 
+The app keeps its own error log (see `docs/ARCHITECTURE.md`, `…diag`). Read it
+after a session on the phone:
+
+```bash
+~/Android/Sdk/platform-tools/adb pull /sdcard/Android/data/com.aiproject.musicplayer/files/logs /tmp/hifi-logs
+protoc --decode_raw < /tmp/hifi-logs/exit-<time>-tombstone.pb | less   # a native crash: signal, backtrace, maps
+```
+
 Testing on phones and USB DACs has started and continues with every release,
 alongside the host suites above (which cover the engine, the USB driver against a
 simulated DAC, and the app logic, but not the audio HAL, Bluetooth or OEM power

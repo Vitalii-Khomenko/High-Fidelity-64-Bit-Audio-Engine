@@ -66,6 +66,9 @@ A Samsung Galaxy A55 (Android 17) is usually connected over USB. In the app,
 *Settings → Keep screen on* stops the phone locking while you test without
 the user. Procedures for installing, opening files, tapping through
 uiautomator and spotting crashes are in `.claude/skills/device-test/SKILL.md`.
+The app logs crashes, failed tracks (with the engine's reason), DLNA and USB
+failures to `/sdcard/Android/data/com.aiproject.musicplayer/files/logs` (see
+the device-test skill): read it after every session on the phone.
 Known limitation: Samsung has no ALAC decoder in MediaCodec, so ALAC `.m4a`
 files fail on that phone.
 

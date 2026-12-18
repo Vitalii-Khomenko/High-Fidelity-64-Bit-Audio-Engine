@@ -51,6 +51,7 @@ fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     keepScreenOn: Boolean = false,
     onKeepScreenOnChange: (Boolean) -> Unit = {},
+    onShareErrorLog: () -> Unit = {},
 ) {
     val aw = Aw.colors
     val context = LocalContext.current
@@ -193,6 +194,10 @@ fun SettingsScreen(
         AwButton("GitHub", {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPOSITORY_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         })
+        Spacer(Modifier.height(10.dp))
+        AwButton(stringResource(R.string.share_error_log), onShareErrorLog)
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(R.string.share_error_log_hint), style = Aw.small, color = aw.muted)
         Spacer(Modifier.height(32.dp))
     }
 }

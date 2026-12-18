@@ -28,6 +28,7 @@ the Android app.
 | `…playback` (`PlayableUri`) | A CUE track's URI is the audio file's URI plus `#hifi-cue=<startUs>-<endUs>`; `AudioEngine` splits it and passes the range to the engine |
 | `…db` | Room database: saved playlists and the library index (`LibraryEntities.kt`) |
 | `…ui` | Compose screens (Player, Library, Sound, Settings), theme and components |
+| `…diag` | `ErrorLog`: crashes, earlier process deaths from `ApplicationExitInfo` (native crash tombstones, ANR traces), failed tracks with the engine's reason (`AudioEngine.lastLoadError()`), DLNA and USB failures. Files in `Android/data/<package>/files/logs` (two rotated 256 KiB logs, at most six traces); shared only through *Settings → Share error log* (a `FileProvider` limited to that folder) |
 
 ## Playback service
 

@@ -2,6 +2,8 @@ package com.aiproject.musicplayer.library
 
 import android.net.Uri
 import com.aiproject.musicplayer.NativeStreams
+import com.aiproject.musicplayer.diag.ErrorLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -111,7 +113,10 @@ object DlnaPlaybackCache {
             var ok = false
             try {
                 ok = fetch(download, cacheDir)
-            } catch (_: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ErrorLog.warn("dlna", "download of $url failed after ${download.received.value} bytes", e)
                 ok = false
             } finally {
                 if (!download.headers.isCompleted) download.headers.complete(Unit)
@@ -141,7 +146,10 @@ object DlnaPlaybackCache {
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) return false
+            if (code !in 200..299) {
+                ErrorLog.warn("dlna", "download of ${download.url}: HTTP $code")
+                return false
+            }
             val expected = connection.contentLengthLong
             if (expected > MAX_DOWNLOAD_BYTES) return false
             download.total = expected

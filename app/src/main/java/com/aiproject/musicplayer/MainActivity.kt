@@ -22,7 +22,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
+import com.aiproject.musicplayer.diag.ErrorLog
 import com.aiproject.musicplayer.playback.ExternalAudio
 import com.aiproject.musicplayer.playback.PlaybackService
 import com.aiproject.musicplayer.playback.Track
@@ -98,7 +100,26 @@ class MainActivity : ComponentActivity() {
                     uiPrefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, on).apply()
                     applyKeepScreenOn(on)
                 },
+                onShareErrorLog = ::shareErrorLog,
             )
+        }
+    }
+
+    /** Hands the error log files to an app the user picks (mail, messenger, Files). */
+    private fun shareErrorLog() {
+        lifecycleScope.launch {
+            val files = withContext(Dispatchers.IO) { ErrorLog.files() }
+            if (files.isEmpty()) {
+                Toast.makeText(this@MainActivity, R.string.error_log_empty, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val uris = ArrayList(files.map { FileProvider.getUriForFile(this@MainActivity, "$packageName.logs", it) })
+            val send = Intent(Intent.ACTION_SEND_MULTIPLE)
+                .setType("text/plain")
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                .putExtra(Intent.EXTRA_SUBJECT, "HiFi Player ${BuildConfig.VERSION_NAME} error log")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(Intent.createChooser(send, getString(R.string.share_error_log)))
         }
     }
 

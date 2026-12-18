@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.21.0 — 2026-12-18
+
+- **Error log on the phone** (*Settings → About → Share error log*). The app writes to a local log:
+  - crashes, with the stack trace;
+  - what Android reports on the next start about an earlier process that died in native code (with the system's tombstone), froze (ANR, with the thread dump) or was killed for memory;
+  - tracks that would not play, with the reason from the engine (for example "no decoder opened it (looks like MP4, 2252045 bytes)");
+  - DLNA downloads that failed (HTTP status or the network error), and USB DACs the driver could not use (vendor and product id and the USB descriptors, so the case can be replayed in the host tests).
+
+  Nothing is sent anywhere: *Share error log* hands the files to an app you pick. Over USB the files are in `Android/data/com.aiproject.musicplayer/files/logs`.
+- Toolchain: Gradle 9.9, Android Gradle Plugin 9.5, Kotlin 2.5 (Room through KSP instead of kapt), Compose BOM 2026.12, compileSdk 37.1, current androidx libraries.
+- Instrumented tests run on the phone again, all seven pass. The SAF scanner test had never worked: its fake document provider was not found (wrong class name, then a test APK without the Kotlin runtime) and returned fewer columns than the scanner asks for.
+
 ## 0.20.0 — 2026-12-17
 
 - **Settings → Keep screen on**: while the app is open, the display stays on and the phone does not lock (lyrics, a car or desk stand, long tests).

@@ -40,7 +40,10 @@ jobs:
           queries: security-and-quality
       - name: Build the app (Kotlin)
         if: matrix.language == 'java-kotlin'
-        run: ./gradlew --no-daemon --no-build-cache compileDebugKotlin
+        # CodeQL's Kotlin extractor lags behind Kotlin releases (CodeQL 2.27: below
+        # 2.4.30), so this build alone uses the newest Kotlin it supports
+        # (settings.gradle.kts). Raise or drop it when CodeQL catches up.
+        run: ./gradlew --no-daemon --no-build-cache compileDebugKotlin -PkotlinOverride=2.4.21
       - name: Build the engine and its tests (C++)
         if: matrix.language == 'c-cpp'
         run: BUILD_ONLY=1 bash tests/native/run.sh

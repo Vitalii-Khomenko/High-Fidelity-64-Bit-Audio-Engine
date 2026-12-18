@@ -194,4 +194,7 @@
     <string name="widget_description">Cover, title and transport buttons</string>
     <string name="keep_screen_on">Keep screen on</string>
     <string name="keep_screen_on_hint">While HiFi Player is open, the display does not turn off or lock.</string>
+    <string name="share_error_log">Share error log</string>
+    <string name="share_error_log_hint">Crashes, tracks that would not play and output problems are written to a log on the phone. Nothing is sent unless you share it.</string>
+    <string name="error_log_empty">No errors logged</string>
 </resources>

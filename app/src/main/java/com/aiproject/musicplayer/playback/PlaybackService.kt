@@ -36,6 +36,7 @@ import androidx.media.app.NotificationCompat.MediaStyle
 import androidx.media.MediaBrowserServiceCompat
 import androidx.media.VolumeProviderCompat
 import androidx.media.session.MediaButtonReceiver
+import com.aiproject.musicplayer.diag.ErrorLog
 import com.aiproject.musicplayer.AudioEngine
 import com.aiproject.musicplayer.MainActivity
 import com.aiproject.musicplayer.PlayerWidget
@@ -595,7 +596,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
                 } finally {
                     pendingTransport--
                 }
-                if (!ok && wantPlaying && queue.current?.uri == track.uri && loadedUri == track.uri) failCurrent(track, auto = false)
+                if (!ok && wantPlaying && queue.current?.uri == track.uri && loadedUri == track.uri) failCurrent(track, auto = false, reason = "resume failed: playback did not start")
                 publish()
             }
         } else {
@@ -1148,6 +1149,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
             return
         }
         loadJob = scope.launch {
+            var failure = "unknown"
             val ok = try {
                 val resolved = DlnaPlaybackCache.resolve(Uri.parse(track.uri), cacheDir)
                 val playable = resolved.uri
@@ -1157,20 +1159,24 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
                     null
                 }
                 withContext(engineDispatcher) {
-                    if (!engine.load(this@PlaybackService, playable, settings.replayGain, measured, resolved)) return@withContext false
+                    if (!engine.load(this@PlaybackService, playable, settings.replayGain, measured, resolved)) {
+                        failure = engine.lastLoadError().ifEmpty { "could not open the file" }
+                        return@withContext false
+                    }
                     if (startMs > 0L) engine.seekTo(startMs)
                     ensureActive()  // a newer request replaced this one: load, but do not start
-                    engine.play()
+                    engine.play().also { if (!it) failure = "loaded, but playback did not start (output stream)" }
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                failure = e.toString()   // e.g. a DLNA download or a revoked folder permission
                 false
             }
             // Reaching here means no newer request cancelled this one.
             loadJob = null
             if (!ok) {
-                failCurrent(track, auto)
+                failCurrent(track, auto, failure)
                 return@launch
             }
             consecutiveFailures = 0
@@ -1223,7 +1229,8 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         scheduleAnalysis()
     }
 
-    private fun failCurrent(track: Track, auto: Boolean) {
+    private fun failCurrent(track: Track, auto: Boolean, reason: String) {
+        ErrorLog.error("playback", "cannot play \"${track.title}\" <${track.uri}>: $reason")
         consecutiveFailures++
         loadedUri = null
         lastError = getString(R.string.error_cannot_play, track.title)
@@ -1303,11 +1310,16 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
                     // Invalidated while the database answered: the open below would take
                     // the engine's new generation and install a stale next track.
                     ensureActive()
-                    engine.loadNext(this@PlaybackService, playable, replayGain, measured, resolved)
+                    engine.loadNext(this@PlaybackService, playable, replayGain, measured, resolved).also { loaded ->
+                        if (!loaded) engine.lastLoadError().takeIf { it.isNotEmpty() }?.let {
+                            ErrorLog.warn("preload", "\"${track.title}\" <${track.uri}>: $it")
+                        }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                ErrorLog.warn("preload", "\"${track.title}\" <${track.uri}>", e)
                 false
             }
             preloadTargetUri = null
@@ -1381,7 +1393,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
                             periodicSave(pos)
                         }
                         AudioEngine.State.ENDED -> if (wantPlaying) onTrackEnded()
-                        AudioEngine.State.ERROR -> if (wantPlaying) queue.current?.let { failCurrent(it, auto = true) }
+                        AudioEngine.State.ERROR -> if (wantPlaying) queue.current?.let { failCurrent(it, auto = true, reason = "decoder or output error while playing, at $pos ms") }
                         else -> Unit
                     }
                 }
