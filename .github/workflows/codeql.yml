@@ -47,23 +47,9 @@ jobs:
       - name: Build the engine and its tests (C++)
         if: matrix.language == 'c-cpp'
         run: BUILD_ONLY=1 bash tests/native/run.sh
+      # Everything is reported, vendored libraries (src/third_party, dr_libs) and the
+      # host tests included. Each alert is fixed (vendored fixes are marked and listed,
+      # see AGENTS.md) or dismissed with a reason; nothing is filtered out unseen.
       - uses: github/codeql-action/analyze@v4
         with:
-          category: /language:${{ matrix.language }}
-          upload: false
-          output: sarif-results
-      # Vendored libraries (src/third_party, dr_libs) and the host tests are compiled
-      # too but not reported: upstream code is covered by fuzzing with sanitizers
-      # (tests/fuzz), and its fixes are marked and listed where they are made.
-      - uses: advanced-security/filter-sarif@v1
-        with:
-          patterns: |
-            -src/third_party/**
-            -src/decoders/dr_*.h
-            -tests/**
-          input: sarif-results/${{ matrix.language == 'c-cpp' && 'cpp' || 'java' }}.sarif
-          output: sarif-results/filtered.sarif
-      - uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: sarif-results/filtered.sarif
           category: /language:${{ matrix.language }}

@@ -24,8 +24,8 @@ android {
         applicationId = "com.aiproject.musicplayer"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2100
-        versionName = "0.21.0"
+        versionCode = 2110
+        versionName = "0.21.1"
 
         externalNativeBuild {
             cmake {

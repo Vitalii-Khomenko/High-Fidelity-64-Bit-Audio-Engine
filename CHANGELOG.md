@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.21.1 — 2026-12-18
+
+- **CodeQL now reports every alert, vendored libraries included**, and each one is fixed or dismissed on GitHub with a reason. Before, alerts in vendored code were filtered out unseen. Reviewing them found two real defects, both fixed (`src/decoders/DR_LIBS_CHANGES.md`):
+  - MP3: the length from a Xing header was multiplied in 32 bits, so a very long or corrupt file showed a wrong duration.
+  - FLAC: a picture block could make dr_flac try to allocate up to 4 GiB before checking the size. The app never reaches this code, because it does not read FLAC pictures through dr_flac.
+
+  The rest are false positives: float maths, sizes bounded by the player's own buffers, SIMD pointer steps, and encoder or cross-lap code a player never calls.
+
 ## 0.21.0 — 2026-12-18
 
 - **Error log on the phone** (*Settings → About → Share error log*). The app writes to a local log:

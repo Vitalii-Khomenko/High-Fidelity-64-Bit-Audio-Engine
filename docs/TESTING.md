@@ -130,7 +130,10 @@ for 30 minutes every week.
 GitHub Actions (`.github/workflows`): `ci.yml` runs the native tests (ASan +
 UBSan, and TSan), the JVM unit tests, lint and the debug build on every push
 and pull request. `codeql.yml` runs CodeQL code scanning for Kotlin and C++
-(security and quality queries). Dependabot proposes weekly dependency updates.
+(security and quality queries) over all code, vendored libraries and tests
+included: every alert is either fixed or dismissed on GitHub with a reason.
+Its Kotlin build uses the newest Kotlin CodeQL can read (`-PkotlinOverride`).
+Dependabot proposes weekly dependency updates.
 
 ## JVM unit tests
 

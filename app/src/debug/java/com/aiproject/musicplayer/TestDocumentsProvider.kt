@@ -102,7 +102,7 @@ class TestDocumentsProvider : DocumentsProvider() {
     }
 
     private fun resolveRootProjection(projection: Array<out String>?): Array<String> {
-        return projection?.map { it.toString() }?.toTypedArray()
+        return projection?.let { arrayOf(*it) }
             ?: arrayOf(
                 DocumentsContract.Root.COLUMN_ROOT_ID,
                 DocumentsContract.Root.COLUMN_DOCUMENT_ID,
@@ -113,7 +113,7 @@ class TestDocumentsProvider : DocumentsProvider() {
     }
 
     private fun resolveDocumentProjection(projection: Array<out String>?): Array<String> {
-        return projection?.map { it.toString() }?.toTypedArray()
+        return projection?.let { arrayOf(*it) }
             ?: arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
