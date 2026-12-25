@@ -26,8 +26,11 @@ the Android app.
 | `…playback` | `PlaybackService`, `PlaybackQueue`, `PlayerStore`, `AudioFocusPolicy`, models (`Track`, modes), `FormatText`, `OutputDevice` |
 | `…library` | SAF folder scanning and browsing (CUE sheets expanded into tracks, `CueSheet.kt`), MediaStore scan, DLNA discovery / protocol / download cache, sorting, supported formats |
 | `…playback` (`PlayableUri`) | A CUE track's URI is the audio file's URI plus `#hifi-cue=<startUs>-<endUs>`; `AudioEngine` splits it and passes the range to the engine |
+| `…radio` | Station list, favourites, `RadioStream` (connection, reconnect, ICY titles) |
+| `…podcast` | Directory search (`PodcastApi`), subscriptions and progress (`PodcastStore`), playing while downloading (`EpisodeCache`), offline files (`EpisodeDownloads`, `PodcastDownloadService`) |
+| `…net` | `Http`: redirects across http/https, bounded reads |
 | `…db` | Room database: saved playlists and the library index (`LibraryEntities.kt`) |
-| `…ui` | Compose screens (Player, Library, Sound, Settings), theme and components |
+| `…ui` | Compose screens (Player, Library, Radio, Podcasts, Sound, Settings), theme and components |
 | `…diag` | `ErrorLog`: crashes, earlier process deaths from `ApplicationExitInfo` (native crash tombstones, ANR traces), failed tracks with the engine's reason (`AudioEngine.lastLoadError()`), DLNA and USB failures. Files in `Android/data/<package>/files/logs` (two rotated 256 KiB logs, at most six traces); shared only through *Settings → Share error log* (a `FileProvider` limited to that folder) |
 
 ## Playback service
@@ -39,6 +42,9 @@ it, renders `state` / `position` and calls `PlayerCommands`.
   and the play order. Shuffle is a permutation walked by a cursor, so *next*,
   *previous* and the gapless pre-load always agree. Repeat-one repeats only on
   automatic advance; a user *next* still moves on.
+- **Sources** — music, radio and podcasts each have their own `PlaybackQueue`,
+  saved separately; `activate(Source)` switches between them. Commands act on the
+  active one. Radio has no position or seeking; podcasts use their own speed.
 - **Threads** — queue and state change on the main thread; engine transport
   calls run in order on one `engine-control` thread. Queries go to the engine
   directly (they never block).
@@ -78,7 +84,9 @@ activity binds without an action and receives `LocalBinder`.
 
 | Node | Children |
 |---|---|
-| root | Queue, Playlists, Folders (browsable, list style) |
+| root | Queue, Albums, Artists, Radio, Podcasts, Playlists, Folders |
+| Radio | the stations |
+| Podcasts | the podcast queue and downloaded episodes |
 | Queue | tracks of the queue (window of 300 around the current one) |
 | Playlists → playlist | saved playlists → their tracks |
 | Folders → folder | saved SAF folders → subfolders and tracks of that level |
@@ -149,6 +157,28 @@ next URI becomes the queue's next track (gapless), *Stop* stops without
 shutting the service down, volume is the engine volume. It runs while the
 service exists (app open or playing).
 
+## Radio
+
+`RadioStream` runs one station: it connects (following redirects), removes the
+ICY metadata (`IcyDemuxer`) and pushes the audio into a native `LiveBuffer`
+(1 MiB; how much is in it depends on how far ahead the station sends, about 20 s with SomaFM). When the connection drops it reconnects with growing
+pauses, for up to ten minutes, while the buffer plays on; stations with several
+addresses try the next one, and the last address that worked is tried first the
+next time. Skipping quickly through the list connects only to the last station.
+After a pause radio continues live, not where it stopped.
+
+## Podcasts
+
+`PodcastApi` queries the iTunes Search API (search words or a show id, no
+account, no personal data). `EpisodeCache` keeps the episode being played as a
+sparse file: a loader fetches with HTTP `Range` from where the decoder waits
+(`NativeStreams.wanted`), so a seek jumps the download to the new place, and
+gaps are filled afterwards. If a server ignores ranges, or a format needs the
+whole file, it is downloaded in order. `EpisodeDownloads` stores files to keep
+in the app's private storage; `PodcastDownloadService` (`dataSync`) keeps the
+download alive in the background. While radio or a streamed episode plays, the
+service holds a CPU and a Wi-Fi lock (`NetworkLocks`).
+
 ## Lyrics and widget
 
 `LyricsLoader` looks for `<name>.lrc` (or `.txt`) next to the file in
@@ -167,8 +197,10 @@ app closed; the service pushes a new state only when something visible changed.
 |---|---|
 | `player_state` preferences | queue (JSON), index, shuffle order, resume point, settings (incl. EQ mode and profile, crossfeed, limiter, auto-measure), per-file bookmarks (`pos_uri_<uri>`), saved SAF folders |
 | `audiobook_progress` preferences | finished files (Books mode) |
+| `radio`, `podcasts`, `podcast_progress` preferences | favourite stations and last working addresses; subscriptions, downloaded episodes, positions, heard marks |
 | `ui` preferences | theme, whether permissions were requested |
 | Room `musicplayer_database` | saved playlists and their tracks, the library index, loudness measurements (schema 7; migrations 3→4, 4→5 album fields, 5→6 library, 6→7 loudness) |
+| `filesDir/podcasts` | downloaded episodes; `cacheDir/podcasts`: the episode being streamed |
 | `cacheDir/covers` | scaled cover pictures (can be cleared by the system) |
 
 Keys are compatible with 0.8.x installs, so an update keeps the queue, folders,
@@ -176,15 +208,14 @@ bookmarks and EQ.
 
 ## UI
 
-Four tabs — Player, Library, Sound, Settings — with a mini player on the
-non-player tabs. The look follows airwitech.com: tokens in
+Five tabs — Player, Library, Radio, Podcasts, Sound — with a mini player on the
+non-player tabs; Settings opens from the gear in the header. The look follows airwitech.com: tokens in
 `ui/theme/Theme.kt` (ink, paper, violet / amber / cyan, hairlines, glow
 strength per theme), Sora for display text and labels, Source Sans 3 for body
 text (Latin + Cyrillic subset), square shapes, pixel glyph icons
 (`ui/components/PixelIcons.kt`) and section headers with a glowing tone bar.
 `AppContent` renders the whole UI from plain state (the playback position as
-a lambda, so a tick recomposes only what shows it), which is how the
-screenshots in `docs/screenshots` were produced.
+a lambda, so a tick recomposes only what shows it).
 
 Rules the components keep (`ui/components/Components.kt`): touch targets of at
 least 48 dp; `line` for passive hairlines, `border` (at least 3:1 against the

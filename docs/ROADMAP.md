@@ -24,6 +24,11 @@
   decoders read the end of the file when opening). The renderer works while
   the app is open or playing; Android does not let a background app start
   playback from the network at any time.
+- **Radio and podcasts.** The station list is fixed in the app. HLS and Ogg
+  streams are not supported (no station in the list needs them). Podcasts come
+  from Apple's directory, which returns at most 200 episodes per show; private
+  feeds and OPML import are not supported. Subscriptions are refreshed when the
+  Podcasts tab opens, not in the background.
 - **Lyrics** next to the file are found in path-style document trees (internal
   storage, SD cards); some cloud providers only offer the tags.
 - **Time-stretch** uses Sonic, which is tuned for speech; at speeds far from 1×

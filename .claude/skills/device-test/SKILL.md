@@ -46,8 +46,9 @@ $ADB shell am start -a android.intent.action.VIEW \
 ## State and taps
 
 - Playing or not: `$ADB shell dumpsys media_session | grep -A3 com.aiproject` (state=3 is playing).
-- UI tree: `$ADB exec-out uiautomator dump /dev/tty`. Labels are upper case (`SETTINGS`, `ON`). Tap the centre of the node's `bounds` with `$ADB shell input tap x y`. The bottom tabs are PLAYER, LIBRARY, SOUND, SETTINGS.
+- UI tree: `$ADB exec-out uiautomator dump /dev/tty`. Labels are upper case (`SETTINGS`, `ON`). Tap the centre of the node's `bounds` with `$ADB shell input tap x y`. The bottom tabs are PLAYER, LIBRARY, RADIO, PODCASTS, SOUND; Settings is the gear in the header. While something plays, the moving clock and spectrum make `uiautomator dump` fail ("could not get idle state"): pause first (`input keyevent 127`), or tap by coordinates.
 - Screenshot: `$ADB exec-out screencap -p > shot.png`, then look at it.
+- Media keys: `input keyevent 126` play, `127` pause, `87` next, `88` previous. Do not lock the phone (`keyevent 223`): only the user can unlock it.
 - Engine log: `$ADB logcat -s AudioEngine`.
 
 ## Crashes

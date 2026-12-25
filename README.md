@@ -2,15 +2,21 @@
 
 **English** · [Русский](README.ru.md)
 
-An Android music and audiobook player built around its own C++ playback engine:
+An Android player for music, audiobooks, internet radio and podcasts, built around its own C++ playback engine:
 decoders, 64-bit DSP, a DSD-to-PCM decimator, gapless transitions and an Oboe
 output stage, with a Kotlin / Jetpack Compose app on top.
 
 <p>
   <img src="docs/screenshots/player_dark.png" width="200" alt="Player, dark theme">
   <img src="docs/screenshots/player_light.png" width="200" alt="Player, light theme">
-  <img src="docs/screenshots/sound_dark.png" width="200" alt="Sound settings">
+  <img src="docs/screenshots/settings_dark.png" width="200" alt="Settings">
   <img src="docs/screenshots/library_dark.png" width="200" alt="Library">
+</p>
+<p>
+  <img src="docs/screenshots/radio_dark.png" width="200" alt="Radio stations">
+  <img src="docs/screenshots/podcasts_dark.png" width="200" alt="Podcasts">
+  <img src="docs/screenshots/podcast_player_dark.png" width="200" alt="Podcast in the player">
+  <img src="docs/screenshots/sound_dark.png" width="200" alt="Sound settings">
 </p>
 
 ## What the engine does
@@ -40,6 +46,8 @@ Details: [docs/AUDIO_ENGINE.md](docs/AUDIO_ENGINE.md).
 
 - **Player** — cover, title, artist and album, synced lyrics (`.lrc` next to the file or in the tags), format chips (codec, rate, bits, DSD, ReplayGain, output), a pixel spectrum of what is actually being heard, transport, shuffle / repeat, and the queue.
 - **Library** — **albums** (cover grid) and **artists** built from the tags of your folders, **folders** (every folder with its own files in file-name order, whatever the artists — for mixes, compilations and podcasts), with search; **sources**: folders through the Storage Access Framework (with a folder browser and CUE sheets), a device scan (MediaStore), DLNA / UPnP servers with folder navigation (FLAC, WAV, WavPack and TTA start playing while they download), and saved playlists. Audio files can also be opened from a file manager (*Open with*) or shared to the player. The interface is in English; Cyrillic file names and tags (UTF-8, Windows-1251) are read and searched as before.
+- **Radio** — 32 independent stations without ads (SomaFM, NTS, FIP, KEXP, Radio Paradise, dublab, NRK and others) in five categories, with favourites, the current song's title, and a buffer that rides out short network gaps and reconnects by itself. MP3 and AAC streams play through the same engine as files.
+- **Podcasts** — search shows and episodes (Apple's podcast directory, no account), subscribe, see the latest episodes, and play at once while the episode downloads: seeking works anywhere, also in the part not downloaded yet. A queue of its own, −15 / +30 seconds, a speed of its own, the position of every episode, heard marks, and downloads for offline listening.
 - **Sound** — volume, speed and time-stretch profile, EQ (5 bands or parametric with AutoEQ), crossfeed, ReplayGain mode, loudness measurement, true-peak limiter.
 - **Widget** — home-screen player with cover and transport buttons.
 - **DLNA renderer** — optional: the phone shows up on the Wi-Fi as a player (UPnP MediaRenderer) that BubbleUPnP, foobar2000, Windows "Cast to device" or Kodi can send music to, with gapless next track, seek, volume and state events.
@@ -49,7 +57,7 @@ Playback lives in a foreground service with a media session: notification,
 lock screen, headset and Bluetooth buttons, audio focus and "becoming noisy"
 all work without the UI; the cover shows on the lock screen and in the
 notification. **Android Auto** shows the queue, albums (with covers), artists,
-saved playlists and folders and supports voice search ("play … on HiFi Player"). The visual design follows [airwitech.com](https://airwitech.com):
+saved playlists, folders, radio stations and podcasts and supports voice search ("play … on HiFi Player"). The visual design follows [airwitech.com](https://airwitech.com):
 ink and paper colours, violet / amber / cyan tones, Sora and Source Sans 3,
 square shapes, hairline rules and pixel glyphs.
 

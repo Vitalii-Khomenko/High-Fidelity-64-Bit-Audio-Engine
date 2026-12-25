@@ -18,7 +18,7 @@ app's own USB Audio Class driver. Used by two people; no store release.
 | `src/usb` | Own UAC1/UAC2 driver over usbfs |
 | `src/jni` | JNI bridge (`AudioEngine.kt` on the Kotlin side) |
 | `src/third_party` | Vendored libraries. Local changes are listed in each one's notes (`libtta/CHANGES`: LGPL requires it) |
-| `app/src/main/java/com/aiproject/musicplayer` | `playback/` (PlaybackService owns all state), `library/`, `dlna/`, `ui/` (renders `PlayerState`, calls `PlayerCommands`) |
+| `app/src/main/java/com/aiproject/musicplayer` | `playback/` (PlaybackService owns all state), `radio/`, `podcast/`, `net/`, `library/`, `dlna/`, `ui/` (renders `PlayerState`, calls `PlayerCommands`) |
 | `tests/native` | Host tests for the engine and the USB driver (ASan + UBSan, optional TSan) |
 | `tests/fuzz` | libFuzzer targets and the inputs that once crashed or hung |
 | `docs/` | `ARCHITECTURE.md`, `AUDIO_ENGINE.md`, `BUILDING.md`, `TESTING.md`, `ROADMAP.md` |

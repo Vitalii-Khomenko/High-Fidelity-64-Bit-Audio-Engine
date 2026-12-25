@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.23.0 — 2026-12-25
+
+Internet radio and podcasts, modelled on [technolovers-radio](https://github.com/Vitalii-Khomenko/technolovers-radio).
+
+- **Radio tab:** 32 independent stations in five categories, with favourites.
+  - The current song's title shows in the player, the list, the notification and the lock screen.
+  - The sound a station sends ahead (about 20 seconds with most) is kept in memory: a short network gap is not heard, and after a longer one the app reconnects by itself.
+  - Next and previous walk through the list you started from.
+- **Podcasts tab:** search (Apple's directory; only the search words are sent), subscriptions with a *New* mark, the latest episodes, a queue of its own and downloads for listening offline.
+  - An episode plays while it downloads, and seeking works anywhere at once: the app fetches the part you jump to.
+  - The position of every episode is kept; finished ones are marked as heard. −15 / +30 seconds in the player, the notification and on the lock screen. Podcasts have their own speed.
+- **Three queues:** music, radio and podcasts each keep their own queue and place. *Back to music* in the player returns to the music queue.
+- **Five tabs:** Player, Library, Radio, Podcasts, Sound. Settings open from the gear at the top. A tab stays as you left it: search text, open album or podcast, scroll position.
+- **Android Auto** shows the stations and podcasts too.
+- **MP3 sounds a little cleaner:** it is decoded to floating point instead of being rounded to 16 bits first.
+- **Fixed:** a damaged old Monkey's Audio file could close the app (a table size in its header was not checked; found by fuzzing).
+
 ## 0.22.0 — 2026-12-18
 
 Design review with Gemini; each point was checked against the code first.

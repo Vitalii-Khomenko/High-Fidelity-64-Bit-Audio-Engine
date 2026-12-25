@@ -12,6 +12,7 @@ src/
   hw/PcmEncoder.h           float / 16 / 24 / 32 / 24-in-32-bit device samples, dither only when rounding
   usb/                      own USB Audio Class driver: descriptors, usbfs transport, streamer
   decoders/                 all decoders, container sniffing, duration probe, loudness scan
+  decoders/LiveSource.h     buffer for a radio stream; LiveDecoder.h decodes MP3 / AAC from it
   tags/                     tag reader (Vorbis comments, ID3, APEv2, MP4, covers)
   dsp/                      parametric EQ, crossfeed, true-peak limiter, loudness meter,
                             time-stretch, FIR design, downmix, spectrum
@@ -31,7 +32,8 @@ src/
 ```
 
 - **Decoders** deliver planar `double`. Integer PCM is scaled by 2⁻³¹ (exact),
-  64-bit float WAV is read bit-exact, MP3 comes from dr_mp3 as float.
+  64-bit float WAV is read bit-exact, MP3 is decoded by dr_mp3 in float (`DR_MP3_FLOAT_OUTPUT`,
+  no 16-bit step).
 - **Decode thread** (`AudioPlayer::decodeLoop`) keeps about 300 ms queued in the
   ring (sized for 750 ms) and sleeps in 4 ms steps otherwise. It runs at
   `nice -16` where permitted.
@@ -170,6 +172,7 @@ The callback never blocks on it.
 | `VorbisDecoder` | libvorbis 1.3.7 + vorbisfile | Sample-exact seeks |
 | `OggOpusDecoder` | libopus 1.5.2 + opusfile 0.12 | Always 48 kHz; pre-skip, end trimming and header gain applied, so Opus albums are gapless |
 | `MediaCodecDecoder` | Android `MediaExtractor` + `MediaCodec` | AAC / HE-AAC (M4A, MP4, ADTS), ALAC, and whatever else the phone decodes (Matroska / WebM, AMR, …). See below. |
+| `LiveMp3Decoder`, `LiveAacDecoder` | dr_mp3 frame decoder; MediaCodec | Radio: no length, no seeking. Join in the middle of a frame, skip damage and re-sync; an AAC frame is accepted only if the next header follows it. |
 | `RangeDecoder` | — | A `[start, end)` section of another decoder: a CUE sheet track |
 
 Every decoder reads through `FileSource`: a private `dup()` of the descriptor
@@ -182,7 +185,20 @@ seek, load); a read cut short that way is recorded and the player re-syncs the
 decoder with a seek to the audible frame before decoding again, so a pause
 during a stall loses or repeats nothing. Streams are only offered for FLAC,
 WAV / AIFF, WavPack and TTA, whose open needs just the start of the file.
-Readers so decoders never share a file position with
+
+**Podcasts** use the same `StreamState` with holes: the app reports ranges
+(`addRange`), and the state tells it the first missing byte a reader waits for
+(`wanted`). An MP3 that is not complete is not scanned at opening. Its length
+comes from the Xing header or the bit rate, and a seek goes to the estimated
+byte, finds the next frames and starts one frame early, so the decoder's overlap
+is filled and nothing clicks. M4A goes through an `AMediaDataSource` over the
+same file (Android 9+; older versions download first).
+
+**Radio** has no file: `LiveBuffer` (1 MiB) takes the bytes from the network
+thread. Reading starts after a prebuffer, refills after it ran dry, and is
+interrupted at once by stop or pause.
+
+Every decoder has its own `FileSource`, so decoders never share a file position with
 each other or with the tag reader. The libraries' I/O callbacks (vorbisfile,
 opusfile, WavPack stream reader, `IAPEIO`, `TTA_io_callback`) are thin adapters
 over it.

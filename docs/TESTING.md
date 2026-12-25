@@ -101,10 +101,19 @@ position across pause / resume. It also checks the device PCM encoder: exact 16/
 float values pass unchanged, overs clamp, and a quarter-LSB signal keeps its
 mean under TPDF dither.
 
+`stream_tests.cpp`
+
+- Partial files: a sparse MP3 (CBR and VBR) served the way a podcast is. Length
+  from the Xing header or the bit rate, seeks that fetch only their own place,
+  no click after a seek, resume in the middle, a failed download ends it.
+- Live streams: joining MP3 and AAC in the middle of a frame, re-sync after a
+  reconnect, refusal of other data, running dry and going on, stopping at once,
+  the end of the feed. All of it also under ThreadSanitizer.
+
 The stubs exist only on the test include path; Android builds use real Oboe.
 
 `tests/fuzz/regress_main.cpp` replays every input in `tests/fuzz/regressions/file`
-(95 files that once crashed or hung a decoder) through the fuzz target with the
+(98 files that once crashed or hung a decoder) through the fuzz target with the
 same sanitizers, and fails if one takes over 5 s.
 
 ## Fuzzing
@@ -116,13 +125,15 @@ bash tests/fuzz/run.sh 600     # seconds; 7 threads; needs clang with libFuzzer
 Coverage-guided fuzzing with libFuzzer, AddressSanitizer and (for our code)
 UndefinedBehaviorSanitizer. `fuzz_file.cpp` hands one input to every reader:
 sniffing, `openDecoder` in a CUE range, reading, seeks (middle, last frame,
-past the end, back to 0), tags with covers, ReplayGain and the duration probe.
+past the end, back to 0), tags with covers, ReplayGain and the duration probe,
+and the same bytes once more as a partly downloaded file and as a live stream.
 `fuzz_uac.cpp` feeds USB descriptors to `parseUac`. The seed corpus is made
 from small real files in every format (sox, flac, lame, ffmpeg, wavpack).
 Findings go to `tests/fuzz/.cache/crashes`. Once fixed, they go into
 `regressions/file`. The first runs found a NULL read and undefined
 conversions in dr_flac's seeking, an out-of-bounds read in libtta and a hang in
-dr_wav on a corrupt chunk size (0.20.0). The GitHub workflow `fuzz.yml` fuzzes
+dr_wav on a corrupt chunk size (0.20.0), and an unchecked table size in the
+Monkey's Audio header (0.23.0). The GitHub workflow `fuzz.yml` fuzzes
 for 30 minutes every week.
 
 ## Continuous integration
@@ -148,7 +159,8 @@ grouping keys and search patterns, AutoEQ / Equalizer APO parsing, the AutoEQ in
 profile URLs, EQ profile storage, R128 → ReplayGain maths, LRC lyrics (offsets, repeated and word time tags, plain text), the DLNA renderer (SOAP actions, faults, state
 queries, volume, time / DIDL / SSDP / LastChange formats, and an end-to-end
 run over real sockets: description, SOAP Play, SUBSCRIBE and NOTIFY), media ids (incl. albums / artists), DLNA protocol (paging, containers, XML hardening), EQ
-settings, speed clamping, DSD labels, library folder serialisation.
+settings, ICY metadata (any network chunking, apostrophes, old encodings), the station list, podcast
+answers and stored lists, episode addresses, download ranges (against a plain bitmap), HTTP redirects and limits, speed clamping, DSD labels, library folder serialisation.
 
 ## Instrumented tests
 
@@ -169,9 +181,9 @@ download against MockWebServer. All seven pass on the Galaxy A55 (0.21.0).
 
 ## Screenshots
 
-`docs/screenshots` were rendered on the JVM with Paparazzi from `AppContent`
-(the UI takes plain state, so no service is needed). Paparazzi is not part of
-the main build because it downloads layoutlib and needs network access.
+`docs/screenshots` were taken on the Galaxy A55 from the debug build
+(`adb exec-out screencap`), with the status and navigation bars cut off and
+scaled to 540 px. The music in them is generated test sound with demo tags.
 
 ## Android Auto
 
@@ -207,7 +219,7 @@ management).
 
 | Device | Confirmed | In progress |
 |---|---|---|
-| Samsung Galaxy A55 (Android 17) | 0.20.0: FLAC 24/96, WAV, AIFF, MP3, Ogg Vorbis, Opus, AAC and DSF (DSD64) play; 12 damaged FLAC/TTA files open and seek without a crash; *Keep screen on*. Earlier: playback and the library (incl. *Folders*), the English interface with Russian file names and tags, the signal-path indicator (mixed output on the speaker), the DLNA renderer switching on and off (0.19.1), a USB DAC connected | Volume with the USB DAC after the decibel scale (0.19.2), *Open with* / *Share*, the own USB driver |
+| Samsung Galaxy A55 (Android 17) | 0.23.0: all 32 radio stations start in 0.6–2.4 s; radio with the screen off, and a network outage (plays on for 20 s from the buffer, then reconnects by itself); podcasts in MP3 and M4A: search, streaming, seeking, position after a restart, queue, download and offline playback. 0.20.0: FLAC 24/96, WAV, AIFF, MP3, Ogg Vorbis, Opus, AAC and DSF (DSD64) play; 12 damaged FLAC/TTA files open and seek without a crash; *Keep screen on*. Earlier: playback and the library (incl. *Folders*), the English interface with Russian file names and tags, the signal-path indicator (mixed output on the speaker), the DLNA renderer switching on and off (0.19.1), a USB DAC connected | Volume with the USB DAC after the decibel scale (0.19.2), *Open with* / *Share*, the own USB driver |
 | Xiaomi phone with a USB DAC | The DAC is recognised; the phone offers no bit-perfect mixer attributes, and the app says so instead of claiming bit-perfect | The own USB driver with this DAC |
 
 ALAC does not play on the A55: Samsung's media extractor reports ALAC in M4A
@@ -239,6 +251,9 @@ Before treating a build as stable, check:
 12. Bit-perfect USB (Android 14+, a DAC that shows its input rate): turn it on, play 44.1 / 48 / 88.2 / 96 / 192 kHz files and check the DAC display and the *BIT-PERFECT* chip; volume keys change the level; volume below 100 % or EQ shows *PROCESSED*; plug the DAC in and out while playing; turn the setting off while playing (back to *MIXED*, other apps audible again).
 13. Own USB driver (any Android version, any UAC1/UAC2 DAC): turn it on, allow access, play 44.1 / 48 / 96 / 192 kHz and check the DAC display and the *USB DRIVER* chip; pause and resume (no click); a long album for clock drift (no clicks after an hour); unplug while playing (pauses), plug in again; turn the driver off (Android plays to the DAC again). Useful logs: `adb logcat -s AudioEngine`.
 14. Library → Folders: a folder of mixed artists plays in file-name order; search by folder name. A file manager's *Open with* and *Share* (one and several files) start playback and show the player; a `.m3u` is refused. Russian file names and tags display correctly in the English interface.
+
+15. Radio: several stations, song titles, next / previous, pause and resume (continues live), aeroplane mode for 20 s, an hour with the screen off.
+16. Podcasts: search, subscribe, play and seek far ahead at once, leave and return (same place), speed, queue order, download and play in aeroplane mode, delete; *Back to music* returns to the old queue.
 
 Useful reports include the phone model, Android version, file format and rate,
 and the exact steps.
