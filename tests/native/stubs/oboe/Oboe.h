@@ -16,6 +16,7 @@ enum class PerformanceMode { None, PowerSaving, LowLatency };
 enum class SharingMode { Shared, Exclusive };
 enum class AudioFormat { Float, I16, I24, I32 };
 enum class Usage { Media };
+enum class SpatializationBehavior { Never };
 enum class ContentType { Music };
 enum class SampleRateConversionQuality { None, Fastest, Low, Medium, High, Best };
 enum class StreamState { Open, Started, Paused, Stopped, Closed, Disconnected };
@@ -125,6 +126,7 @@ public:
     AudioStreamBuilder* setPerformanceMode(PerformanceMode) { return this; }
     AudioStreamBuilder* setSharingMode(SharingMode) { return this; }
     AudioStreamBuilder* setUsage(Usage) { return this; }
+    AudioStreamBuilder* setSpatializationBehavior(SpatializationBehavior) { return this; }
     AudioStreamBuilder* setContentType(ContentType) { return this; }
     AudioStreamBuilder* setFormat(AudioFormat f) { m_format = f; return this; }
     AudioStreamBuilder* setFormatConversionAllowed(bool) { return this; }

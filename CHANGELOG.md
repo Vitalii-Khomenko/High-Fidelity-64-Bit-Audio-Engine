@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.23.1 — 2026-12-25
+
+- **Quick switching** (found in a review with Gemini, each point checked in the code):
+  - Leaving a podcast that is still connecting no longer blocks the player until the network answers.
+  - *Play* pressed while an episode is opening no longer restarts it from the beginning.
+  - After *Stop* from a headset or the car, radio connects again and an episode goes on where it was. Stop also ends its download.
+  - A podcast no longer sounds on for a moment under the music track that is opening.
+- **Podcast downloads:** cancelling frees the connection at once; cancelling or deleting and downloading again right away works; *Retry* continues a broken download; two downloads that finish together are both kept.
+- **Oboe 1.11.2** (audio output library). Its new default lets Android spatialize sound; the player turns that off, so music stays as it was mixed.
+
 ## 0.23.0 — 2026-12-25
 
 Internet radio and podcasts, modelled on [technolovers-radio](https://github.com/Vitalii-Khomenko/technolovers-radio).

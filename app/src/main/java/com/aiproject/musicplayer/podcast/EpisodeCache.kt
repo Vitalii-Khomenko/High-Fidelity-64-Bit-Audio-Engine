@@ -59,6 +59,7 @@ object EpisodeCache {
         @Volatile var streamId = 0L
         @Volatile var error: Exception? = null
         @Volatile var connection: HttpURLConnection? = null
+        @Volatile var abandoned = false
         lateinit var job: Job
     }
 
@@ -105,7 +106,10 @@ object EpisodeCache {
     /** Stops streams of episodes that are no longer played. */
     fun retainOnly(id: String?) {
         for ((key, stream) in streams) if (key != id && !stream.done.isCompleted) {
+            stream.abandoned = true
             stream.job.cancel()
+            // An engine that waits for bytes stops waiting now, not when the network call returns.
+            if (stream.streamId != 0L) NativeStreams.progress(stream.streamId, stream.ranges.endFrom(0L), 2)
             // Closing a TLS connection writes to the network: not on the caller's (main) thread.
             scope.launch { runCatching { stream.connection?.disconnect() } }
         }
@@ -197,8 +201,12 @@ object EpisodeCache {
 
         /** Fetches from [from]; returns where to go on, or null when everything is there. */
         private suspend fun fetch(file: RandomAccessFile, from: Long, onData: () -> Unit): Long? {
-            val http = Http.open(finalUrl ?: url, mapOf("Range" to "bytes=$from-", "Accept-Encoding" to "identity")) { stream.connection = it }
+            val http = Http.open(finalUrl ?: url, mapOf("Range" to "bytes=$from-", "Accept-Encoding" to "identity")) {
+                stream.connection = it
+                if (stream.abandoned) throw CancellationException("abandoned")
+            }
             try {
+                currentCoroutineContext().ensureActive()
                 val code = http.responseCode
                 if (code != HttpURLConnection.HTTP_PARTIAL && code != HttpURLConnection.HTTP_OK) throw HttpStatusException(code, url)
                 val partial = code == HttpURLConnection.HTTP_PARTIAL
@@ -223,6 +231,7 @@ object EpisodeCache {
                 file.setLength(total)   // sparse: takes room only as it fills
                 stream.streamId = NativeStreams.create(total)
                 NativeStreams.setStallSeconds(stream.streamId, STALL_SECONDS)
+                if (stream.abandoned) throw CancellationException("abandoned")   // between the two checks of retainOnly()
             }
             stream.size.complete(total)
         }

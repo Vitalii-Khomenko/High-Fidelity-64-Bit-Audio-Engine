@@ -128,7 +128,10 @@ class RadioStream(
         val http = Http.open(
             url, mapOf("Icy-MetaData" to "1", "Accept" to "*/*"),
             connectTimeoutMs = CONNECT_TIMEOUT_MS, readTimeoutMs = READ_TIMEOUT_MS,
-        ) { connection = it }
+        ) {
+            connection = it
+            if (closed) throw CancellationException("closed")
+        }
         try {
             currentCoroutineContext().ensureActive()
             if (http.responseCode != HttpURLConnection.HTTP_OK) throw HttpStatusException(http.responseCode, url)

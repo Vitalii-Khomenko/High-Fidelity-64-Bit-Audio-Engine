@@ -570,7 +570,10 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         if (to == source) return
         invalidatePreload()
         lastPreloadedUri = null
+        loadJob?.cancel()
         closeRadio()
+        EpisodeCache.retainOnly(null)
+        transport { engine.stop() }   // the old source must not be heard while the new one opens
         source = to
         loadedUri = null
         pendingStartMs = 0L
@@ -797,6 +800,8 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
             return
         }
         focusPolicy.onUserAction()
+        // Already opening: starting over would lose the place it opens at.
+        if (wantPlaying && loadJob?.isActive == true) return
         val engineState = engine.state()
         if (loadedUri == track.uri && engineState == AudioEngine.State.ENDED) {
             // Paused right at the end: continue with what comes next. Repeat-one
@@ -848,9 +853,12 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         wantPlaying = false
         loadJob?.cancel()
         closeRadio()
+        EpisodeCache.retainOnly(null)
         transport { engine.stop() }
-        pendingStartMs = 0L
-        _position.value = _position.value.copy(positionMs = 0L)
+        // The connection is gone: "play" opens the station or the episode (where it was) again.
+        if (source != Source.MUSIC) loadedUri = null
+        pendingStartMs = if (source == Source.PODCAST) bookmarkFor(queue.current) else 0L
+        _position.value = _position.value.copy(positionMs = pendingStartMs)
         abandonFocus()
         publish()
         leaveForeground(removeNotification = true)
@@ -1624,6 +1632,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         loadJob?.cancel()
         invalidatePreload()
         closeRadio()
+        EpisodeCache.retainOnly(null)
         loadedUri = null
         pendingStartMs = 0L
         transport { engine.stop() }

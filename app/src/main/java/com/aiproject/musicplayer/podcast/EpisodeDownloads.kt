@@ -45,9 +45,30 @@ object EpisodeDownloads {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val slots = Semaphore(2)
-    private val jobs = ConcurrentHashMap<String, Job>()
+    /** Per episode the last thing started (a download or a deletion): the next one waits for it. */
+    private val jobs = ConcurrentHashMap<String, Task>()
+    /** Sizes of unfinished parts, so a retry continues them. After a restart of the app it begins anew. */
+    private val partSizes = ConcurrentHashMap<String, Long>()
     private val _states = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
     val states: StateFlow<Map<String, DownloadState>> = _states.asStateFlow()
+
+    private class Task {
+        lateinit var job: Job
+        @Volatile var cancelled = false
+        @Volatile var connection: HttpURLConnection? = null
+    }
+
+    /** Runs [block] after whatever is still going on with the files of [id]. Call from the main thread. */
+    private fun enqueue(id: String, block: suspend (Task) -> Unit) {
+        val before = jobs[id]
+        val task = Task()
+        task.job = scope.launch {
+            before?.job?.join()
+            block(task)
+        }
+        jobs[id] = task
+        task.job.invokeOnCompletion { jobs.remove(id, task) }
+    }
 
     fun file(context: Context, id: String) = File(File(context.filesDir, DIR), "$id.audio")
     private fun part(context: Context, id: String) = File(File(context.filesDir, DIR), "$id.part")
@@ -55,46 +76,47 @@ object EpisodeDownloads {
     /** Call from the UI (the foreground service may only start from there). */
     fun start(context: Context, episode: Episode) {
         val app = context.applicationContext
-        if (jobs[episode.id]?.isActive == true) return
+        if (_states.value[episode.id] is DownloadState.Running) return
         set(episode.id, DownloadState.Running(-1))
-        val job = scope.launch {
+        enqueue(episode.id) { task ->
             try {
-                slots.withPermit { fetch(app, episode) }
+                slots.withPermit { fetch(app, episode, task) }
                 PodcastStore.get(app).addDownload(episode)
                 set(episode.id, null)
             } catch (e: CancellationException) {
-                set(episode.id, null)
+                part(app, episode.id).delete()   // cancel() has already cleared the state
+                partSizes.remove(episode.id)
                 throw e
             } catch (e: Exception) {
                 ErrorLog.warn("podcast", "download of \"${episode.title}\" failed", e)
                 set(episode.id, DownloadState.Failed(e.message ?: e.toString()))
             }
         }
-        jobs[episode.id] = job
-        job.invokeOnCompletion { jobs.remove(episode.id, job) }
         PodcastDownloadService.start(app)
     }
 
-    fun cancel(context: Context, id: String) {
-        val app = context.applicationContext
-        val job = jobs[id]
+    fun cancel(id: String) {
         set(id, null)
-        scope.launch {
-            job?.cancel()
-            job?.join()
-            part(app, id).delete()
-        }
+        val task = jobs[id] ?: return
+        task.cancelled = true
+        task.job.cancel()
+        // Closing a TLS connection writes to the network: not on the main thread.
+        scope.launch { runCatching { task.connection?.disconnect() } }
     }
 
     fun delete(context: Context, id: String) {
         val app = context.applicationContext
         PodcastStore.get(app).removeDownload(id)
-        scope.launch { file(app, id).delete() }   // an episode that plays keeps its open file
+        enqueue(id) { file(app, id).delete() }   // an episode that plays keeps its open file
     }
 
     private fun set(id: String, state: DownloadState?) = _states.update { if (state == null) it - id else it + (id to state) }
 
-    private suspend fun fetch(context: Context, episode: Episode) {
+    /** Only while it is still wanted: a cancelled download may report once more. */
+    private fun progress(id: String, percent: Int) =
+        _states.update { if (it[id] is DownloadState.Running) it + (id to DownloadState.Running(percent)) else it }
+
+    private suspend fun fetch(context: Context, episode: Episode, task: Task) {
         require(EpisodeUri.isValidId(episode.id))
         val target = file(context, episode.id)
         target.parentFile?.mkdirs()
@@ -105,13 +127,15 @@ object EpisodeDownloads {
         val urls = EpisodeCache.candidates(episode.url)
         var url = urls.first()
         var attempt = 0
-        var size = -1L
+        var size = partSizes[episode.id] ?: -1L
+        if (size < 0) part.delete()   // nothing to tell whether it still fits
         while (true) {
             currentCoroutineContext().ensureActive()
             val before = part.length()
             try {
-                append(url, part, size, onSize = { size = it }) { percent -> set(episode.id, DownloadState.Running(percent)) }
+                append(url, part, size, task, onSize = { size = it; partSizes[episode.id] = it }) { percent -> progress(episode.id, percent) }
                 if (!part.renameTo(target)) throw IOException("cannot store the episode")
+                partSizes.remove(episode.id)
                 return
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive()
@@ -128,13 +152,16 @@ object EpisodeDownloads {
     private class RestartException : IOException("the server sent a different file")
 
     /** Continues [part] from its end to the end of the episode. */
-    private suspend fun append(url: String, part: File, knownSize: Long, onSize: (Long) -> Unit, onPercent: (Int) -> Unit) {
+    private suspend fun append(url: String, part: File, knownSize: Long, task: Task, onSize: (Long) -> Unit, onPercent: (Int) -> Unit) {
         val from = part.length()
         val headers = buildMap {
             put("Accept-Encoding", "identity")
             if (from > 0) put("Range", "bytes=$from-")
         }
-        val http = Http.open(url, headers)
+        val http = Http.open(url, headers) {
+            task.connection = it
+            if (task.cancelled) throw CancellationException("cancelled")
+        }
         try {
             val code = http.responseCode
             if (code == 416) throw RestartException()
@@ -168,6 +195,7 @@ object EpisodeDownloads {
             if (done == 0L) throw IOException("an empty answer")
             if (total > 0 && done != total) throw IOException("the connection ended early")
         } finally {
+            task.connection = null
             http.disconnect()
         }
     }

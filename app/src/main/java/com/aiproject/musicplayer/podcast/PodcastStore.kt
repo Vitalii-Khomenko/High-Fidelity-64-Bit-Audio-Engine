@@ -48,8 +48,11 @@ class PodcastStore private constructor(context: Context) {
         prefs.edit().putString(KEY_SEEN + showId, released).apply()
     }
 
+    /** Two downloads can finish at once, on their own threads, while the user deletes a third. */
+    @Synchronized
     fun addDownload(episode: Episode) = saveDownloads(listOf(episode) + _downloads.value.filter { it.id != episode.id })
 
+    @Synchronized
     fun removeDownload(id: String) = saveDownloads(_downloads.value.filter { it.id != id })
 
     private fun saveDownloads(episodes: List<Episode>) {

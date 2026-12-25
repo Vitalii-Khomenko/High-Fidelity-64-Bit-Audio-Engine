@@ -452,7 +452,7 @@ private fun EpisodeRow(episode: Episode, info: EpisodeInfo, showName: Boolean) {
                         episode.id in info.downloaded ->
                             AwButton(stringResource(R.string.episode_delete_download), { EpisodeDownloads.delete(context, episode.id) })
                         download is DownloadState.Running -> AwButton(
-                            stringResource(R.string.cancel), { EpisodeDownloads.cancel(context, episode.id) }, tone = aw.amber,
+                            stringResource(R.string.cancel), { EpisodeDownloads.cancel(episode.id) }, tone = aw.amber,
                             contentDescription = stringResource(R.string.episode_cancel_download, episode.title),
                         )
                         else -> AwButton(

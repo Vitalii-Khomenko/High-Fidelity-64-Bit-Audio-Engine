@@ -507,6 +507,8 @@ private:
             ->setSharingMode(oboe::SharingMode::Shared)
             ->setUsage(oboe::Usage::Media)
             ->setContentType(oboe::ContentType::Music)
+            // Oboe 1.11 lets Android spatialize by default: music stays as it was mixed.
+            ->setSpatializationBehavior(oboe::SpatializationBehavior::Never)
             ->setFormat(oboeFormat(encoding))
             ->setFormatConversionAllowed(!direct)
             ->setChannelCount(channels)
