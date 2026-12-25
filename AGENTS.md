@@ -45,7 +45,7 @@ app's own USB Audio Class driver. Used by two people; no store release.
 - **App state:** playback state belongs to `PlaybackService`. The UI only renders `PlayerState` and calls `PlayerCommands`. No I/O on the main thread.
 - **Docs:** update `CHANGELOG.md` and `docs/` when behaviour changes. The README is in English and Russian (`README.ru.md`): change both.
 - **GitHub checks:** after every push, check the results and fix what fails on `main`. Use `gh run list -L 5`, then `gh run view <id> --log-failed` for a red run. Also check open alerts: `gh api repos/{owner}/{repo}/code-scanning/alerts?state=open` (CodeQL), `.../dependabot/alerts?state=open` and `.../secret-scanning/alerts?state=open`. Workflows: `ci.yml` (native tests incl. TSan, unit tests, lint, debug APK), `codeql.yml` (Kotlin and C++), `fuzz.yml` (weekly), and Dependabot (weekly update PRs: let CI pass, check the changelog of the dependency, merge into `main`). An alert in vendored code (`src/third_party`, `dr_*.h`) is either fixed like our own code or dismissed with a reason.
-- **Release:** after a version bump, run `./gradlew assembleAudit`. Copy it to `dist/HiFi-Player-audit.apk` (replacing the old one), put the version and SHA-256 in `dist/README.md`, and commit them with the code.
+- **Release:** after a version bump, run `./gradlew assembleAudit`. Copy it to `dist/HiFi-Player-audit.apk` (replacing the old one), put the version and SHA-256 in `dist/README.md`, and commit them with the code. Then publish it on GitHub Releases (`vX.Y.Z`, release skill): Releases hold exactly two versions, the new one and the one before; delete older ones with their tags.
 
 ## Commands
 

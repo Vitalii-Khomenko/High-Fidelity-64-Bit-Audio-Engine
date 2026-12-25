@@ -63,6 +63,10 @@ Jetpack Compose.
 янтарный / голубой акценты, шрифты Sora и Source Sans 3, прямые углы, тонкие
 линии и пиксельные знаки.
 
+## Скачать
+
+Подписанные APK лежат на странице [Releases](https://github.com/Vitalii-Khomenko/High-Fidelity-64-Bit-Audio-Engine/releases): новая версия и предыдущая.
+
 ## Сборка
 
 Нужны JDK 17 или 21, Android SDK 35, NDK 28.2.13676358, CMake 3.22.1.

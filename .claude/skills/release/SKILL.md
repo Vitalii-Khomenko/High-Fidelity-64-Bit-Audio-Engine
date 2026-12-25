@@ -23,6 +23,13 @@ description: Bump the version, build and sign the audit APK, publish it to dist/
    Put the version and the SHA-256 in `dist/README.md`. `dist/` holds only this one APK.
 5. Install it on the phone (`adb install -r dist/HiFi-Player-audit.apk`) and play a track.
 6. Commit to `main` (never a branch) and push.
+7. When the GitHub checks are green, publish the same APK. Releases hold exactly two versions, the new one and the one before:
+   ```bash
+   cp dist/HiFi-Player-audit.apk <scratch>/HiFi-Player-x.y.z.apk
+   gh release create vx.y.z <scratch>/HiFi-Player-x.y.z.apk --target "$(git rev-parse HEAD)" --title "HiFi Player x.y.z" --notes-file <changelog entry + SHA-256> --latest
+   gh release list                                  # more than two? delete the oldest:
+   gh release delete v<oldest> --cleanup-tag --yes
+   ```
 
 ## Keys
 

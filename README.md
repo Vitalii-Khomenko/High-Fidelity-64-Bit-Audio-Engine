@@ -61,6 +61,10 @@ saved playlists, folders, radio stations and podcasts and supports voice search 
 ink and paper colours, violet / amber / cyan tones, Sora and Source Sans 3,
 square shapes, hairline rules and pixel glyphs.
 
+## Download
+
+Signed APKs are on the [Releases](https://github.com/Vitalii-Khomenko/High-Fidelity-64-Bit-Audio-Engine/releases) page: the newest version and the one before it.
+
 ## Build
 
 Requirements: JDK 17 or 21, Android SDK 35, NDK 28.2.13676358, CMake 3.22.1.
