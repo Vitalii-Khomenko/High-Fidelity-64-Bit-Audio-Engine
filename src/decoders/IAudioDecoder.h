@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <fcntl.h>
 #include <string>
@@ -70,6 +71,9 @@ public:
 
     /** The byte source the decoder reads through, if it uses one (streaming, abort). */
     virtual FileSource* fileSource() { return nullptr; }
+
+    /** Live streams (radio): the flag that makes a read waiting for the network give up. */
+    virtual void setLiveAbortFlag(const std::atomic<bool>*) {}
 };
 
 } // namespace decoders

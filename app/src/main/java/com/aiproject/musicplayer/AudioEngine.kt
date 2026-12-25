@@ -78,6 +78,9 @@ class AudioEngine {
         return nativeLoad(id, fd, replayGain.id, parts.startUs, parts.endUs, measuredGain, streamId)
     }
 
+    /** Makes a live stream ([NativeStreams.liveCreate], already buffered) current, paused. */
+    fun loadLive(streamId: Long): Boolean = nativeLoadLive(id, streamId)
+
     /** Queues [uri] for a gapless transition after the current track. */
     fun loadNext(context: Context, uri: Uri, replayGain: ReplayGainMode, measuredGain: DoubleArray? = null, stream: Playable? = null): Boolean {
         val parts = PlayableUri.split(uri.toString())
@@ -183,6 +186,7 @@ class AudioEngine {
     private external fun nativeCreate(): Long
     private external fun nativeRelease(id: Long)
     private external fun nativeLoad(id: Long, fd: Int, replayGainMode: Int, startUs: Long, endUs: Long, fallbackGain: DoubleArray?, streamId: Long): Boolean
+    private external fun nativeLoadLive(id: Long, streamId: Long): Boolean
     private external fun nativeLastLoadError(): String
     private external fun nativeLoadNext(id: Long, fd: Int, replayGainMode: Int, startUs: Long, endUs: Long, fallbackGain: DoubleArray?, streamId: Long): Boolean
     private external fun nativeClearNext(id: Long)

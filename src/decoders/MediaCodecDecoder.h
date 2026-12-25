@@ -1,13 +1,18 @@
 #pragma once
 
+#include "FileSource.h"
 #include "IAudioDecoder.h"
+#include "MediaPcm.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 
+#include <dlfcn.h>
 #include <unistd.h>
 
 #include <media/NdkMediaCodec.h>
@@ -16,6 +21,76 @@
 
 namespace audio_engine {
 namespace decoders {
+
+/**
+ * The extractor reading through our FileSource, so it can follow a file that
+ * is still being downloaded (podcast episodes in M4A). The API exists from
+ * Android 9 on; minSdk is older, so it is looked up at run time.
+ */
+class ExtractorSource {
+public:
+    static bool supported() { return api().complete(); }
+
+    explicit ExtractorSource(FileSource& file) : m_source(api().create()) {
+        if (!m_source) return;
+        api().setUserdata(m_source, &file);
+        api().setReadAt(m_source, [](void* user, off64_t offset, void* buffer, size_t size) -> ssize_t {
+            if (size == 0) return 0;
+            if (offset < 0) return -1;
+            const size_t n = static_cast<FileSource*>(user)->readAt(static_cast<uint64_t>(offset), buffer, size);
+            return n > 0 ? static_cast<ssize_t>(n) : -1;
+        });
+        api().setGetSize(m_source, [](void* user) -> ssize_t {
+            return static_cast<ssize_t>(static_cast<FileSource*>(user)->size());
+        });
+        api().setClose(m_source, [](void*) {});
+    }
+    ~ExtractorSource() { if (m_source) api().destroy(m_source); }
+    ExtractorSource(const ExtractorSource&) = delete;
+    ExtractorSource& operator=(const ExtractorSource&) = delete;
+
+    bool attach(AMediaExtractor* extractor) {
+        return m_source && api().setDataSource(extractor, m_source) == AMEDIA_OK;
+    }
+
+private:
+    using ReadAt = ssize_t (*)(void*, off64_t, void*, size_t);
+    using GetSize = ssize_t (*)(void*);
+    using Close = void (*)(void*);
+    struct Api {
+        void* (*create)() = nullptr;
+        void (*destroy)(void*) = nullptr;
+        void (*setUserdata)(void*, void*) = nullptr;
+        void (*setReadAt)(void*, ReadAt) = nullptr;
+        void (*setGetSize)(void*, GetSize) = nullptr;
+        void (*setClose)(void*, Close) = nullptr;
+        media_status_t (*setDataSource)(AMediaExtractor*, void*) = nullptr;
+        bool complete() const {
+            return create && destroy && setUserdata && setReadAt && setGetSize && setClose && setDataSource;
+        }
+    };
+    static const Api& api() {
+        static const Api found = [] {
+            Api a;
+            void* lib = ::dlopen("libmediandk.so", RTLD_NOW);
+            if (!lib) return a;
+            const auto find = [lib](auto& f, const char* name) {
+                f = reinterpret_cast<std::remove_reference_t<decltype(f)>>(::dlsym(lib, name));
+            };
+            find(a.create, "AMediaDataSource_new");
+            find(a.destroy, "AMediaDataSource_delete");
+            find(a.setUserdata, "AMediaDataSource_setUserdata");
+            find(a.setReadAt, "AMediaDataSource_setReadAt");
+            find(a.setGetSize, "AMediaDataSource_setGetSize");
+            find(a.setClose, "AMediaDataSource_setClose");
+            find(a.setDataSource, "AMediaExtractor_setDataSourceCustom");
+            return a;
+        }();
+        return found;
+    }
+
+    void* m_source = nullptr;
+};
 
 /**
  * Formats the phone decodes itself: AAC / HE-AAC (M4A, MP4, ADTS), ALAC,
@@ -46,7 +121,14 @@ public:
         const off64_t length = ::lseek64(m_fd, 0, SEEK_END);
         if (length <= 0) return fail();
         m_extractor = AMediaExtractor_new();
-        if (!m_extractor || AMediaExtractor_setDataSourceFd(m_extractor, m_fd, 0, length) != AMEDIA_OK) return fail();
+        if (!m_extractor) return fail();
+        if (m_streamed) {
+            if (!m_file.open(m_fd)) return fail();
+            m_dataSource = std::make_unique<ExtractorSource>(m_file);
+            if (!m_dataSource->attach(m_extractor)) return fail();
+        } else if (AMediaExtractor_setDataSourceFd(m_extractor, m_fd, 0, length) != AMEDIA_OK) {
+            return fail();
+        }
 
         const size_t tracks = AMediaExtractor_getTrackCount(m_extractor);
         AMediaFormat* format = nullptr;
@@ -88,7 +170,7 @@ public:
             AMediaFormat_delete(format);
             return fail();
         }
-        AMediaFormat_setInt32(format, "pcm-encoding", kEncodingFloat);
+        AMediaFormat_setInt32(format, "pcm-encoding", mediapcm::kFloat);
         const media_status_t configured = AMediaCodec_configure(m_codec, format, nullptr, nullptr, 0);
         AMediaFormat_delete(format);
         if (configured != AMEDIA_OK || AMediaCodec_start(m_codec) != AMEDIA_OK) return fail();
@@ -139,6 +221,13 @@ public:
         return true;
     }
 
+    /** Asked for (and attached to a download) only when the extractor can read through it. */
+    FileSource* fileSource() override {
+        if (m_started) return m_streamed ? &m_file : nullptr;
+        m_streamed = ExtractorSource::supported();
+        return m_streamed ? &m_file : nullptr;
+    }
+
     uint32_t getSampleRate() const override { return m_started ? m_rate : 0; }
     size_t getNumChannels() const override { return m_started ? m_channels : 0; }
     uint32_t getBitsPerSample() const override { return m_bits; }
@@ -154,11 +243,6 @@ public:
     }
 
 private:
-    static constexpr int32_t kEncoding16 = 2;
-    static constexpr int32_t kEncodingFloat = 4;
-    static constexpr int32_t kEncoding24Packed = 21;
-    static constexpr int32_t kEncoding32 = 22;
-
     /** Bit depth of a lossless source (ALAC keeps it in its magic cookie); 0 for lossy. */
     static uint32_t sourceBits(AMediaFormat* format) {
         int32_t bits = 0;
@@ -239,7 +323,7 @@ private:
         int32_t value = 0;
         if (AMediaFormat_getInt32(format, "sample-rate", &value) && value > 0) m_outRate = static_cast<uint32_t>(value);
         if (AMediaFormat_getInt32(format, "channel-count", &value) && value > 0) m_outChannels = static_cast<size_t>(value);
-        m_encoding = AMediaFormat_getInt32(format, "pcm-encoding", &value) ? value : kEncoding16;
+        m_encoding = AMediaFormat_getInt32(format, "pcm-encoding", &value) ? value : mediapcm::k16;
         AMediaFormat_delete(format);
         if (!m_opened && m_outRate > 0 && m_outChannels > 0) {
             // The decoder knows better than the container: HE-AAC (SBR) doubles
@@ -257,8 +341,7 @@ private:
     /** Appends a decoded block to m_pcm, dropping encoder delay and anything before a seek target. */
     void convert(const uint8_t* data, size_t bytes, int64_t ptsUs) {
         if (m_outChannels != m_channels || m_outRate != m_rate) return;   // changed mid-stream: not playable
-        const size_t sampleBytes = m_encoding == kEncodingFloat || m_encoding == kEncoding32 ? 4
-                                 : m_encoding == kEncoding24Packed ? 3 : 2;
+        const size_t sampleBytes = mediapcm::bytesPerSample(m_encoding);
         const size_t frames = bytes / (sampleBytes * m_channels);
         // Frame index in the trimmed timeline of the first frame in this block.
         const int64_t first = llround(static_cast<double>(ptsUs) * m_rate / 1e6) - m_delay;
@@ -268,34 +351,7 @@ private:
         m_discardBefore = first + static_cast<int64_t>(frames);   // later blocks are never older
         m_pcm.resize(keep * m_channels);
         const uint8_t* p = data + static_cast<size_t>(skip) * sampleBytes * m_channels;
-        for (size_t i = 0; i < keep * m_channels; ++i, p += sampleBytes) {
-            switch (m_encoding) {
-                case kEncodingFloat: {
-                    float f;
-                    std::memcpy(&f, p, sizeof(f));
-                    m_pcm[i] = f;
-                    break;
-                }
-                case kEncoding32: {
-                    int32_t v;
-                    std::memcpy(&v, p, sizeof(v));
-                    m_pcm[i] = v / 2147483648.0;
-                    break;
-                }
-                case kEncoding24Packed: {
-                    int32_t v = p[0] | (p[1] << 8) | (p[2] << 16);
-                    if (v & 0x800000) v -= 0x1000000;
-                    m_pcm[i] = v / 8388608.0;
-                    break;
-                }
-                default: {
-                    int16_t v;
-                    std::memcpy(&v, p, sizeof(v));
-                    m_pcm[i] = v / 32768.0;
-                    break;
-                }
-            }
-        }
+        mediapcm::toDouble(m_encoding, p, keep * m_channels, m_pcm.data());
         m_pcmFrames = keep;
         m_pcmPos = 0;
     }
@@ -311,6 +367,8 @@ private:
             AMediaCodec_delete(m_codec);
         }
         if (m_extractor) AMediaExtractor_delete(m_extractor);
+        m_dataSource.reset();   // after the extractor that reads through it
+        m_file.close();
         if (m_fd >= 0) ::close(m_fd);
         m_codec = nullptr;
         m_extractor = nullptr;
@@ -321,6 +379,9 @@ private:
     }
 
     int m_fd = -1;
+    bool m_streamed = false;      // read through m_file: the download may still be running
+    FileSource m_file;
+    std::unique_ptr<ExtractorSource> m_dataSource;
     AMediaExtractor* m_extractor = nullptr;
     AMediaCodec* m_codec = nullptr;
     bool m_started = false;
@@ -330,7 +391,7 @@ private:
     size_t m_channels = 0;
     uint32_t m_outRate = 0;
     size_t m_outChannels = 0;
-    int32_t m_encoding = kEncoding16;
+    int32_t m_encoding = mediapcm::k16;
     uint32_t m_bits = 0;
     int64_t m_delay = 0;
     uint64_t m_total = 0;

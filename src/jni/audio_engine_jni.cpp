@@ -16,6 +16,7 @@
 #include "../core/AudioPlayer.h"
 #include "../decoders/DecoderFactory.h"
 #include "../decoders/DurationProbe.h"
+#include "../decoders/LiveDecoder.h"
 #include "../decoders/LoudnessScan.h"
 #include "../decoders/RangeDecoder.h"
 #include "../decoders/ReplayGainScanner.h"
@@ -80,6 +81,15 @@ std::shared_ptr<dec::StreamState> stream(jlong id) {
     std::lock_guard<std::mutex> lock(g_streamsMutex);
     const auto it = g_streams.find(id);
     return it == g_streams.end() ? nullptr : it->second;
+}
+
+// Live streams (radio) being fed by the app.
+std::unordered_map<jlong, std::shared_ptr<dec::LiveBuffer>> g_live;
+
+std::shared_ptr<dec::LiveBuffer> live(jlong id) {
+    std::lock_guard<std::mutex> lock(g_streamsMutex);
+    const auto it = g_live.find(id);
+    return it == g_live.end() ? nullptr : it->second;
 }
 
 /**
@@ -237,6 +247,21 @@ Java_com_aiproject_musicplayer_AudioEngine_nativeLoad(JNIEnv* env, jobject, jlon
                   static_cast<unsigned>(decoder->getNumChannels()));
     if (inst->player->load(std::move(decoder), gain)) return JNI_TRUE;
     t_loadError = std::string("the player refused the track or the output did not open (") + format + ")";
+    return JNI_FALSE;
+}
+
+/** Opens a live stream (NativeStreams.liveCreate) whose buffer has filled. */
+JNIEXPORT jboolean JNICALL
+Java_com_aiproject_musicplayer_AudioEngine_nativeLoadLive(JNIEnv*, jobject, jlong id, jlong streamId) {
+    auto inst = instance(id);
+    auto buffer = live(streamId);
+    t_loadError.clear();
+    if (!inst || !buffer) { t_loadError = inst ? "the stream was closed" : "engine released"; return JNI_FALSE; }
+    inst->invalidateNext();
+    auto decoder = dec::openLiveDecoder(std::move(buffer));
+    if (!decoder) { t_loadError = "the stream is neither MP3 nor AAC (ADTS), or it ended"; return JNI_FALSE; }
+    if (inst->player->load(std::move(decoder), 1.0)) return JNI_TRUE;
+    t_loadError = "the output did not open for the stream";
     return JNI_FALSE;
 }
 
@@ -476,6 +501,63 @@ Java_com_aiproject_musicplayer_NativeStreams_progress(JNIEnv*, jclass, jlong id,
         s->available.store(availableBytes > 0 ? static_cast<uint64_t>(availableBytes) : 0, std::memory_order_release);
         s->status.store(status, std::memory_order_release);
     }
+}
+
+/** Podcast episodes: sparse downloads. [from, to) has arrived. */
+JNIEXPORT void JNICALL
+Java_com_aiproject_musicplayer_NativeStreams_addRange(JNIEnv*, jclass, jlong id, jlong from, jlong to) {
+    if (from < 0 || to <= from) return;
+    if (auto s = stream(id)) s->addRange(static_cast<uint64_t>(from), static_cast<uint64_t>(to));
+}
+
+/** How long a reader waits for data that does not come before it gives up. */
+JNIEXPORT void JNICALL
+Java_com_aiproject_musicplayer_NativeStreams_setStallSeconds(JNIEnv*, jclass, jlong id, jint seconds) {
+    if (auto s = stream(id)) s->stallSeconds.store(std::max(1, static_cast<int>(seconds)));
+}
+
+/** First missing byte a reader is waiting for, or -1. */
+JNIEXPORT jlong JNICALL
+Java_com_aiproject_musicplayer_NativeStreams_wanted(JNIEnv*, jclass, jlong id) {
+    auto s = stream(id);
+    return s ? static_cast<jlong>(s->wanted.load(std::memory_order_acquire)) : -1;
+}
+
+/** A live stream that starts to play once [prebufferBytes] have arrived. */
+JNIEXPORT jlong JNICALL
+Java_com_aiproject_musicplayer_NativeStreams_liveCreate(JNIEnv*, jclass, jint prebufferBytes) {
+    auto buffer = std::make_shared<dec::LiveBuffer>(static_cast<size_t>(std::max(1, static_cast<int>(prebufferBytes))));
+    std::lock_guard<std::mutex> lock(g_streamsMutex);
+    const jlong id = ++g_lastStream;
+    g_live.emplace(id, std::move(buffer));
+    return id;
+}
+
+/** Hands over bytes; waits up to [timeoutMs] for room. Returns how many were taken, -1 when the stream is gone. */
+JNIEXPORT jint JNICALL
+Java_com_aiproject_musicplayer_NativeStreams_livePush(JNIEnv* env, jclass, jlong id, jbyteArray data, jint offset, jint length,
+                                                      jint timeoutMs) {
+    auto buffer = live(id);
+    if (!buffer || !data) return -1;
+    const jsize size = env->GetArrayLength(data);
+    if (offset < 0 || length <= 0 || offset > size - length) return 0;
+    std::vector<uint8_t> bytes(static_cast<size_t>(length));
+    env->GetByteArrayRegion(data, offset, length, reinterpret_cast<jbyte*>(bytes.data()));
+    return static_cast<jint>(buffer->push(bytes.data(), bytes.size(), timeoutMs));
+}
+
+/** Ends a live stream; [discard] also drops what is buffered. The id is gone afterwards. */
+JNIEXPORT void JNICALL
+Java_com_aiproject_musicplayer_NativeStreams_liveClose(JNIEnv*, jclass, jlong id, jboolean discard) {
+    std::shared_ptr<dec::LiveBuffer> buffer;
+    {
+        std::lock_guard<std::mutex> lock(g_streamsMutex);
+        const auto it = g_live.find(id);
+        if (it == g_live.end()) return;
+        buffer = std::move(it->second);
+        g_live.erase(it);
+    }
+    buffer->finish(discard == JNI_TRUE);
 }
 
 /** Forgets a stream; decoders that still read it keep their own reference. */

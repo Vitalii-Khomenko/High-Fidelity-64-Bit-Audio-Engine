@@ -366,6 +366,7 @@ private:
     /** A read waiting for a download gives up while the decode thread is being stopped. */
     void watchIo(decoders::IAudioDecoder& d) {
         if (auto* source = d.fileSource()) source->setAbortFlag(&m_abortIo);
+        d.setLiveAbortFlag(&m_abortIo);
     }
 
     static bool isUsable(const decoders::IAudioDecoder* d) {

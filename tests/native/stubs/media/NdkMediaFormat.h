@@ -47,3 +47,8 @@ inline bool AMediaFormat_getBuffer(AMediaFormat* f, const char* name, void** dat
     return true;
 }
 inline void AMediaFormat_setInt32(AMediaFormat* f, const char* name, int32_t value) { f->i32[name] = value; }
+inline void AMediaFormat_setString(AMediaFormat* f, const char* name, const char* value) { f->str[name] = value; }
+inline void AMediaFormat_setBuffer(AMediaFormat* f, const char* name, const void* data, size_t size) {
+    const auto* p = static_cast<const uint8_t*>(data);
+    f->buf[name].assign(p, p + size);
+}

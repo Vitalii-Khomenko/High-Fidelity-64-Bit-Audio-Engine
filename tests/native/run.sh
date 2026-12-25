@@ -75,6 +75,7 @@ c++ $flags $san tests/native/format_tests.cpp $tp_libs -o "$work/format_tests" -
 c++ $flags $san tests/native/dsp_tests.cpp $tp_libs -o "$work/dsp_tests" -lm & pids+=($!)
 c++ $flags $san tests/native/player_tests.cpp "$work/sonic.o" $tp_libs -o "$work/player_tests" -lm & pids+=($!)
 c++ $flags $san tests/native/usb_tests.cpp "$work/sonic.o" $tp_libs -o "$work/usb_tests" -lm & pids+=($!)
+c++ $flags $san tests/native/stream_tests.cpp "$work/sonic.o" $tp_libs -o "$work/stream_tests" -lm & pids+=($!)
 # Every input the fuzzer once crashed or hung on (tests/fuzz/regressions).
 c++ $flags $san tests/fuzz/fuzz_file.cpp tests/fuzz/regress_main.cpp $tp_libs -o "$work/fuzz_regress" -lm & pids+=($!)
 if [[ "${TSAN:-0}" == "1" ]]; then
@@ -83,6 +84,8 @@ if [[ "${TSAN:-0}" == "1" ]]; then
         -o "$work/player_tests_tsan" -lm & pids+=($!)
     c++ $flags -fsanitize=thread tests/native/usb_tests.cpp "$work/sonic-tsan.o" $tp_libs \
         -o "$work/usb_tests_tsan" -lm & pids+=($!)
+    c++ $flags -fsanitize=thread tests/native/stream_tests.cpp "$work/sonic-tsan.o" $tp_libs \
+        -o "$work/stream_tests_tsan" -lm & pids+=($!)
 fi
 for pid in "${pids[@]}"; do wait "$pid"; done
 if [[ -n "${BUILD_ONLY:-}" ]]; then echo "Built (BUILD_ONLY): nothing run."; exit 0; fi
@@ -98,20 +101,43 @@ if command -v sox >/dev/null && command -v flac >/dev/null && command -v lame >/
     lame --silent --noreplaygain -V 2 -t "$work/tone.wav" "$work/tone-no-xing.mp3"
     sox -n -r 44100 -c 2 -b 16 "$work/long.wav" synth 600 sine 220 vol 0.2
     lame --silent --noreplaygain -b 64 "$work/long.wav" "$work/long.mp3"
-    "$work/decoder_tests" "$work"
+    # The pitch tells the time: 200 Hz at 0 s, 2200 Hz at 60 s.
+    sox -n -r 44100 -c 2 -b 16 "$work/sweep.wav" synth 60 sine 200:2200 vol 0.3
+    lame --silent --noreplaygain -t -b 128 "$work/sweep.wav" "$work/sweep-cbr.mp3"
+    lame --silent --noreplaygain -V 2 "$work/sweep.wav" "$work/sweep-vbr.mp3"
+    fixtures=$work
     sox "$work/tone.wav" --comment "TITLE=Ogg Title" -C 6 "$work/tone.ogg"
-    "$work/format_tests" "$work"
 else
+    fixtures=
     echo "sox/flac/lame not found: skipping encoded-file fixtures"
-    "$work/decoder_tests"
-    "$work/format_tests"
 fi
-"$work/dsp_tests"
-"$work/player_tests"
-"$work/usb_tests"
-"$work/fuzz_regress" tests/fuzz/regressions/file
 
+# The suites are independent processes: run them side by side, print each log
+# in one piece, fail if any fails. Those that compute come first, the ones that
+# play in real time after them, so that load does not disturb their timing.
+export TSAN_OPTIONS=halt_on_error=1
+start() { local log=$1; shift; "$@" >"$work/$log.log" 2>&1 & jobs_running+=("$!:$log"); }
+finish() {
+    local failed=0 job
+    for job in "${jobs_running[@]}"; do
+        if wait "${job%%:*}"; then cat "$work/${job#*:}.log"
+        else failed=1; echo "FAILED: ${job#*:}"; cat "$work/${job#*:}.log"; fi
+    done
+    jobs_running=()
+    return $failed
+}
+jobs_running=()
+start decoder "$work/decoder_tests" $fixtures
+start format "$work/format_tests" $fixtures
+start dsp "$work/dsp_tests"
+start fuzz "$work/fuzz_regress" tests/fuzz/regressions/file
+finish
+start player "$work/player_tests"
+start usb "$work/usb_tests"
+start stream "$work/stream_tests" $fixtures
 if [[ "${TSAN:-0}" == "1" ]]; then
-    TSAN_OPTIONS=halt_on_error=1 "$work/player_tests_tsan"
-    TSAN_OPTIONS=halt_on_error=1 "$work/usb_tests_tsan"
+    start player-tsan "$work/player_tests_tsan"
+    start usb-tsan "$work/usb_tests_tsan"
+    start stream-tsan "$work/stream_tests_tsan" $fixtures
 fi
+finish
