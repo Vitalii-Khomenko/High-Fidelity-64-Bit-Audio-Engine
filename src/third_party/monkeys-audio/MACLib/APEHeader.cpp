@@ -403,6 +403,11 @@ int CAPEHeader::AnalyzeOld(APE_FILE_INFO * pInfo)
     if (APEHeader.nFinalFrameBlocks > pInfo->nBlocksPerFrame)
         return ERROR_INVALID_INPUT_FILE;
 
+    // HiFi Player: the count is read as unsigned from the file; a value above INT_MAX
+    // turned negative, passed the check below and asked for an impossible allocation.
+    if (pInfo->nSeekTableElements < 0)
+        return ERROR_INVALID_INPUT_FILE;
+
     // check for nonsense in nSeekTableElements field
     if ((pInfo->nAPETotalBytes != APE_FILE_SIZE_UNDEFINED) && (static_cast<int64>(pInfo->nSeekTableElements) > (pInfo->nAPETotalBytes / 4)))
     {

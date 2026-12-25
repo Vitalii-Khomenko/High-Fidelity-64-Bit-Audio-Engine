@@ -1,0 +1,7 @@
+Monkey's Audio SDK 13.27 (https://www.monkeysaudio.com/), licence in License.txt.
+
+Changes made for HiFi Player:
+- MACLib/APEHeader.cpp, AnalyzeOld() (2026-12-25): a seek table count above
+  INT_MAX in the header of an old file (before 3.98) became negative, passed
+  the plausibility check and led to an allocation of 2^64-1 bytes, which throws.
+  Such a file is refused now (found by fuzzing).
