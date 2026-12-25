@@ -43,6 +43,12 @@ class MediaIdsTest {
         assertEquals(700 to 1000, queueWindow(1000, 990, max = 300))
     }
 
+    @Test fun `radio and podcast ids round-trip`() {
+        for (id in listOf(MediaId.Radio, MediaId.Podcasts, MediaId.Station("nts-1"), MediaId.Episode("podcast:12:https://a/b.mp3?x=1|2"))) {
+            org.junit.Assert.assertEquals(id, MediaId.parse(id.encode()))
+        }
+    }
+
     @Test fun `library ids round-trip`() {
         for (id in listOf(MediaId.Albums, MediaId.Artists, MediaId.Album("a|abba|gold"), MediaId.Artist("кино"), MediaId.AlbumTrack("f|content://x|y", 7))) {
             org.junit.Assert.assertEquals(id, MediaId.parse(id.encode()))

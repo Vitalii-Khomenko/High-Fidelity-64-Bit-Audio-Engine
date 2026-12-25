@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -27,7 +30,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,11 +41,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import com.aiproject.musicplayer.R
 import com.aiproject.musicplayer.playback.PlaybackPosition
 import com.aiproject.musicplayer.playback.PlaybackService
 import com.aiproject.musicplayer.playback.PlayerCommands
 import com.aiproject.musicplayer.playback.PlayerState
+import com.aiproject.musicplayer.playback.Source
 import com.aiproject.musicplayer.playback.TimeFormat
 import com.aiproject.musicplayer.ui.components.Cover
 import com.aiproject.musicplayer.ui.components.LogoMark
@@ -52,8 +59,14 @@ import com.aiproject.musicplayer.ui.theme.Aw
 import com.aiproject.musicplayer.ui.theme.HiFiTheme
 import com.aiproject.musicplayer.ui.theme.ThemeMode
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-enum class Tab(val label: Int) { PLAYER(R.string.tab_player), LIBRARY(R.string.tab_library), SOUND(R.string.tab_sound), SETTINGS(R.string.tab_settings) }
+enum class Tab(val label: Int) {
+    PLAYER(R.string.tab_player), LIBRARY(R.string.tab_library), RADIO(R.string.tab_radio), PODCASTS(R.string.tab_podcasts),
+    SOUND(R.string.tab_sound),
+    /** Opened from the gear in the header, not from the bottom bar. */
+    SETTINGS(R.string.tab_settings),
+}
 
 @Composable
 fun HiFiApp(
@@ -110,6 +123,8 @@ fun AppContent(
     onShareErrorLog: () -> Unit = {},
 ) {
     val aw = Aw.colors
+    val scope = rememberCoroutineScope()
+    val tabStates = rememberSaveableStateHolder()
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     LaunchedEffect(playerRequests) { if (playerRequests > 0) tab = Tab.PLAYER }
     BackHandler(enabled = tab != Tab.PLAYER) { tab = Tab.PLAYER }
@@ -119,13 +134,26 @@ fun AppContent(
                 state = state,
                 onThemeToggle = { onThemeModeChange(themeMode.next()) },
                 onSleepTimerClick = { tab = Tab.SETTINGS },
+                settingsOpen = tab == Tab.SETTINGS,
+                onSettingsClick = { tab = if (tab == Tab.SETTINGS) Tab.PLAYER else Tab.SETTINGS },
             )
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (tab) {
-                    Tab.PLAYER -> PlayerScreen(state, position, commands, onOpenLibrary = { tab = Tab.LIBRARY }, onOpenSound = { tab = Tab.SOUND })
-                    Tab.LIBRARY -> LibraryScreen(state, commands, onPlayed = { tab = Tab.PLAYER })
-                    Tab.SOUND -> SoundScreen(state, commands)
-                    Tab.SETTINGS -> SettingsScreen(state, commands, themeMode, onThemeModeChange, keepScreenOn, onKeepScreenOnChange, onShareErrorLog)
+                // A tab is found as it was left (search, open show, scroll position);
+                // only the player always opens at the top.
+                if (tab != Tab.PLAYER) tabStates.SaveableStateProvider(tab) {
+                    when (tab) {
+                        Tab.LIBRARY -> LibraryScreen(state, commands, onPlayed = { tab = Tab.PLAYER })
+                        Tab.RADIO -> RadioScreen(state, commands)
+                        Tab.PODCASTS -> PodcastScreen(state, commands, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
+                        Tab.SOUND -> SoundScreen(state, commands)
+                        else -> SettingsScreen(state, commands, themeMode, onThemeModeChange, keepScreenOn, onKeepScreenOnChange, onShareErrorLog)
+                    }
+                } else {
+                    PlayerScreen(
+                        state, position, commands,
+                        onAdd = { tab = if (state.source == Source.PODCAST) Tab.PODCASTS else Tab.LIBRARY },
+                        onOpenSound = { tab = Tab.SOUND },
+                    )
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
@@ -138,7 +166,13 @@ fun AppContent(
 }
 
 @Composable
-private fun Header(state: PlayerState, onThemeToggle: () -> Unit, onSleepTimerClick: () -> Unit) {
+private fun Header(
+    state: PlayerState,
+    onThemeToggle: () -> Unit,
+    onSleepTimerClick: () -> Unit,
+    settingsOpen: Boolean,
+    onSettingsClick: () -> Unit,
+) {
     val aw = Aw.colors
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
@@ -146,17 +180,24 @@ private fun Header(state: PlayerState, onThemeToggle: () -> Unit, onSleepTimerCl
     ) {
         LogoMark(size = 24.dp)
         Spacer(Modifier.width(10.dp))
-        Text("HiFi Player", style = Aw.wordmark, color = aw.paper)
+        Text("HiFi Player", style = Aw.wordmark, color = aw.paper, maxLines = 1)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.width(1.dp).height(14.dp).background(aw.line))
         Spacer(Modifier.width(12.dp))
-        Text(stringResource(R.string.header_tag).uppercase(), style = Aw.eyebrow, color = aw.muted, maxLines = 1)
-        Spacer(Modifier.weight(1f))
+        Text(
+            stringResource(R.string.header_tag).uppercase(), Modifier.weight(1f), style = Aw.eyebrow, color = aw.muted,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
         if (state.sleepTimerEndsAt > 0L) {
             SleepChip(state.sleepTimerEndsAt, onSleepTimerClick)
             Spacer(Modifier.width(6.dp))
         }
-        SquareIconButton(PixelIcons.Theme, stringResource(R.string.toggle_theme), onThemeToggle, size = 36.dp, iconSize = 14.dp, outlined = true)
+        SquareIconButton(PixelIcons.Theme, stringResource(R.string.toggle_theme), onThemeToggle, size = 40.dp, iconSize = 14.dp, outlined = true)
+        Spacer(Modifier.width(6.dp))
+        SquareIconButton(
+            Icons.Outlined.Settings, stringResource(R.string.tab_settings), onSettingsClick, size = 40.dp, iconSize = 18.dp,
+            outlined = true, glow = if (settingsOpen) aw.cyan else null,
+        )
     }
 }
 
@@ -180,7 +221,8 @@ private fun SleepChip(endsAt: Long, onClick: () -> Unit) {
 @Composable
 private fun MiniClock(position: () -> PlaybackPosition) {
     val p = position()
-    Text("${TimeFormat.clock(p.positionMs)} / ${TimeFormat.clock(p.durationMs)}", style = Aw.mono, color = Aw.colors.muted)
+    val length = if (p.durationMs > 0L) " / ${TimeFormat.clock(p.durationMs)}" else ""
+    Text(TimeFormat.clock(p.positionMs) + length, style = Aw.mono, color = Aw.colors.muted)
 }
 
 @Composable
@@ -192,11 +234,13 @@ private fun MiniPlayer(state: PlayerState, position: () -> PlaybackPosition, onC
             Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            state.current?.let { Cover(it.uri, 40.dp, Modifier.size(40.dp), seed = it.album.ifBlank { it.folder }) }
+            state.current?.let { Cover(it.uri, 40.dp, Modifier.size(40.dp), seed = it.album.ifBlank { it.folder }, artUrl = it.artUrl) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(state.current?.title.orEmpty(), style = Aw.bodyStrong, color = aw.paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                MiniClock(position)
+                val note = liveNote(state)
+                if (note != null) Text(note, style = Aw.small, color = aw.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else MiniClock(position)
             }
             SquareIconButton(
                 if (state.isPlaying) PixelIcons.Pause else PixelIcons.Play,
@@ -210,20 +254,19 @@ private fun MiniPlayer(state: PlayerState, position: () -> PlaybackPosition, onC
 @Composable
 private fun BottomTabs(selected: Tab, onSelect: (Tab) -> Unit) {
     val aw = Aw.colors
-    val tones = mapOf(Tab.PLAYER to aw.cyan, Tab.LIBRARY to aw.violet, Tab.SOUND to aw.amber, Tab.SETTINGS to aw.paper)
+    val tones = mapOf(Tab.PLAYER to aw.cyan, Tab.LIBRARY to aw.violet, Tab.RADIO to aw.amber, Tab.PODCASTS to aw.violet, Tab.SOUND to aw.cyan)
     Column {
         Box(Modifier.fillMaxWidth().height(1.dp).background(aw.line))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Tab.entries.forEach { tab ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            tones.keys.forEach { tab ->
                 val isSelected = tab == selected
                 val tone = tones.getValue(tab)
-                Row(
+                Column(
                     Modifier
                         .weight(1f)
-                        .clickable(role = Role.Tab) { onSelect(tab) }
-                        .padding(vertical = 14.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .selectable(selected = isSelected, role = Role.Tab) { onSelect(tab) }
+                        .padding(vertical = 9.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
                         Modifier
@@ -232,10 +275,11 @@ private fun BottomTabs(selected: Tab, onSelect: (Tab) -> Unit) {
                             .background(if (isSelected) tone else Color.Transparent)
                             .border(1.dp, if (isSelected) tone else aw.muted.copy(alpha = 0.5f)),
                     )
-                    Spacer(Modifier.width(7.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         stringResource(tab.label).uppercase(),
-                        style = Aw.navLabel,
+                        // Five labels share the width: tighter than other labels, not smaller.
+                        style = Aw.navLabel.copy(letterSpacing = 0.02.em),
                         color = if (isSelected) aw.paper else aw.muted,
                         maxLines = 1,
                     )

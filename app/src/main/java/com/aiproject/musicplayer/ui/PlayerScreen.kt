@@ -1,6 +1,13 @@
 package com.aiproject.musicplayer.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
@@ -57,10 +64,12 @@ import com.aiproject.musicplayer.playback.ContentMode
 import com.aiproject.musicplayer.playback.FormatText
 import com.aiproject.musicplayer.playback.SignalPath
 import com.aiproject.musicplayer.playback.PlaybackPosition
+import com.aiproject.musicplayer.playback.PlaybackService
 import com.aiproject.musicplayer.playback.PlayerCommands
 import com.aiproject.musicplayer.playback.PlayerState
 import com.aiproject.musicplayer.playback.RepeatMode
 import com.aiproject.musicplayer.playback.SortMode
+import com.aiproject.musicplayer.playback.Source
 import com.aiproject.musicplayer.playback.TimeFormat
 import com.aiproject.musicplayer.playback.Track
 import androidx.compose.foundation.border
@@ -72,6 +81,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalInspectionMode
 import com.aiproject.musicplayer.library.Lyrics
 import com.aiproject.musicplayer.library.LyricsLoader
+import com.aiproject.musicplayer.podcast.EpisodeUri
+import com.aiproject.musicplayer.podcast.PodcastStore
 import com.aiproject.musicplayer.ui.components.AwButton
 import com.aiproject.musicplayer.ui.components.Cover
 import com.aiproject.musicplayer.ui.components.EmptyNote
@@ -93,7 +104,7 @@ fun PlayerScreen(
     state: PlayerState,
     position: () -> PlaybackPosition,
     commands: PlayerCommands,
-    onOpenLibrary: () -> Unit,
+    onAdd: () -> Unit,
     onOpenSound: () -> Unit,
 ) {
     val aw = Aw.colors
@@ -103,20 +114,30 @@ fun PlayerScreen(
     var askSave by remember { mutableStateOf(false) }
     var askClear by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val source = state.source
+    val heard by remember { PodcastStore.get(context) }.heard.collectAsState()
 
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
         item(key = "now") { NowPlaying(state, position, commands, onOpenSound) }
         item(key = "queue-header") {
             SectionHeader(
                 index = "01",
-                title = stringResource(R.string.queue),
+                title = stringResource(
+                    when (source) {
+                        Source.MUSIC -> R.string.queue
+                        Source.RADIO -> R.string.stations
+                        Source.PODCAST -> R.string.podcast_queue
+                    },
+                ),
                 tone = aw.cyan,
                 modifier = Modifier.padding(horizontal = 20.dp).padding(top = 24.dp),
             ) {
                 if (state.tracks.isNotEmpty()) {
                     Text(
-                        listOf(
-                            context.resources.getQuantityString(R.plurals.track_count, state.tracks.size, state.tracks.size),
+                        if (source == Source.RADIO) state.tracks.size.toString() else listOf(
+                            context.resources.getQuantityString(
+                                if (source == Source.PODCAST) R.plurals.episode_count else R.plurals.track_count, state.tracks.size, state.tracks.size,
+                            ),
                             TimeFormat.span(state.totalDurationMs),
                         ).filter { it.isNotEmpty() }.joinToString("  ·  "),
                         style = Aw.mono, color = aw.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -128,10 +149,10 @@ fun PlayerScreen(
             item(key = "empty") {
                 EmptyNote(
                     stringResource(R.string.queue_empty_title),
-                    stringResource(R.string.queue_empty_text),
+                    stringResource(if (source == Source.PODCAST) R.string.podcast_queue_empty else R.string.queue_empty_text),
                     Modifier.padding(horizontal = 20.dp),
                 ) {
-                    AwButton(stringResource(R.string.open_library), onOpenLibrary, tone = aw.violet)
+                    AwButton(stringResource(if (source == Source.PODCAST) R.string.find_podcasts else R.string.open_library), onAdd, tone = aw.violet)
                 }
             }
         } else {
@@ -140,7 +161,16 @@ fun PlayerScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    AwButton(stringResource(R.string.add), onOpenLibrary, Modifier.weight(1f))
+                    if (source != Source.MUSIC) {
+                        // The way back: the music queue is where it was.
+                        AwButton(stringResource(R.string.back_to_music), { commands.switchSource(Source.MUSIC) }, Modifier.weight(1f), tone = aw.violet)
+                        if (source == Source.PODCAST) {
+                            AwButton(stringResource(R.string.add), onAdd, Modifier.weight(0.6f))
+                            AwButton(stringResource(R.string.clear), { askClear = true }, Modifier.weight(0.6f))
+                        }
+                        return@Row
+                    }
+                    AwButton(stringResource(R.string.add), onAdd, Modifier.weight(1f))
                     AwButton(
                         stringResource(
                             when (state.settings.sortMode) {
@@ -161,9 +191,13 @@ fun PlayerScreen(
                     track = track,
                     isCurrent = index == state.currentIndex,
                     isPlaying = state.isPlaying,
-                    played = state.settings.contentMode == ContentMode.BOOKS && track.uri in state.playedUris,
+                    played = when (source) {
+                        Source.MUSIC -> state.settings.contentMode == ContentMode.BOOKS && track.uri in state.playedUris
+                        Source.PODCAST -> EpisodeUri.id(track.uri) in heard
+                        Source.RADIO -> false
+                    },
                     onClick = { commands.playIndex(index) },
-                    onRemove = { commands.removeAt(index) },
+                    onRemove = if (source == Source.RADIO) null else ({ commands.removeAt(index) }),
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -221,25 +255,31 @@ private fun NowPlaying(state: PlayerState, position: () -> PlaybackPosition, com
                 },
                 Modifier.weight(1f),
             )
-            if (state.isLoading) Eyebrow(stringResource(R.string.loading), color = aw.amber)
+            if (state.isLoading) Eyebrow(stringResource(if (state.source == Source.RADIO) R.string.connecting else R.string.loading), color = aw.amber)
+            else if (state.isBuffering) Eyebrow(stringResource(R.string.buffering), color = aw.amber)
             else state.importing?.let { Eyebrow(stringResource(R.string.scanning, it), color = aw.violet) }
         }
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (track != null) {
-                Cover(track.uri, 112.dp, Modifier.size(112.dp).pixelGlow(aw.cyan, aw.glow, 8.dp), seed = track.album.ifBlank { track.folder })
+                Cover(track.uri, 112.dp, Modifier.size(112.dp).pixelGlow(aw.cyan, aw.glow, 8.dp), seed = track.album.ifBlank { track.folder }, artUrl = track.artUrl)
                 Spacer(Modifier.width(16.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    track?.title ?: stringResource(R.string.nothing_playing),
+                    state.streamTitle.ifBlank { track?.title ?: stringResource(R.string.nothing_playing) },
                     style = Aw.title, color = aw.head, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 )
-                if (track != null && track.artist.isNotBlank()) {
+                val by = if (state.streamTitle.isNotBlank()) track?.title.orEmpty() else track?.artist.orEmpty()
+                if (by.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
-                    Text(track.artist, style = Aw.body, color = aw.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(by, style = Aw.body, color = aw.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                val where = track?.album?.ifBlank { null } ?: track?.folder
+                val where = when (state.source) {
+                    Source.MUSIC -> track?.album?.ifBlank { null } ?: track?.folder
+                    Source.RADIO -> track?.folder
+                    Source.PODCAST -> null   // the show is already there as the artist
+                }
                 if (!where.isNullOrBlank()) {
                     Spacer(Modifier.height(2.dp))
                     Text(where, style = Aw.small, color = aw.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -276,19 +316,19 @@ private fun NowPlaying(state: PlayerState, position: () -> PlaybackPosition, com
         Spacer(Modifier.height(16.dp))
         SpectrumView(state.isPlaying, commands)
         Spacer(Modifier.height(12.dp))
-        SeekBar(track?.uri, position, commands)
+        if (state.source == Source.RADIO) LiveClock(position) else SeekBar(track?.uri, position, commands)
         Spacer(Modifier.height(10.dp))
         Transport(state, commands)
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val speed = "%.2f×".format(state.settings.speed)
+            val speed = "%.2f×".format(state.speed)
             AwButton(
                 speed, onOpenSound, Modifier.weight(1f),
-                tone = if (state.settings.speed != 1f) aw.amber else null,
+                tone = if (state.speed != 1f) aw.amber else null, enabled = state.source != Source.RADIO,
                 contentDescription = stringResource(R.string.speed) + " " + speed,
             )
             val books = state.settings.contentMode == ContentMode.BOOKS
-            AwButton(
+            if (state.source == Source.MUSIC) AwButton(
                 stringResource(if (books) R.string.mode_books else R.string.mode_music),
                 { commands.setContentMode(if (books) ContentMode.MUSIC else ContentMode.BOOKS) },
                 Modifier.weight(1f),
@@ -298,9 +338,9 @@ private fun NowPlaying(state: PlayerState, position: () -> PlaybackPosition, com
                 stringResource(if (state.settings.eq.enabled) R.string.eq_on else R.string.eq_off),
                 onOpenSound, Modifier.weight(1f), tone = if (state.settings.eq.enabled) aw.amber else null,
             )
-            AwButton(stringResource(R.string.lyrics), { showLyrics = !showLyrics }, Modifier.weight(1f), tone = if (showLyrics) aw.cyan else null)
+            if (state.source == Source.MUSIC) AwButton(stringResource(R.string.lyrics), { showLyrics = !showLyrics }, Modifier.weight(1f), tone = if (showLyrics) aw.cyan else null)
         }
-        if (showLyrics) {
+        if (showLyrics && state.source == Source.MUSIC) {
             Spacer(Modifier.height(12.dp))
             LyricsPanel(track, position)
         }
@@ -408,12 +448,32 @@ private fun SeekBar(trackUri: String?, position: () -> PlaybackPosition, command
     }
 }
 
+/** Radio has no length and no way back: only how long it has been playing. */
+@Composable
+private fun LiveClock(position: () -> PlaybackPosition) {
+    val aw = Aw.colors
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).pixelGlow(aw.cyan, aw.glow, 5.dp).background(aw.cyan))
+        Spacer(Modifier.width(10.dp))
+        Text(stringResource(R.string.live).uppercase(), style = Aw.eyebrow, color = aw.cyan)
+        Spacer(Modifier.weight(1f))
+        Text(TimeFormat.clock(position().positionMs), style = Aw.mono, color = aw.text)
+    }
+}
+
 @Composable
 private fun Transport(state: PlayerState, commands: PlayerCommands) {
     val aw = Aw.colors
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         val hasTracks = state.tracks.isNotEmpty()
-        SquareIconButton(
+        when (state.source) {
+            Source.MUSIC -> Unit
+            Source.RADIO -> Spacer(Modifier.size(48.dp))
+            Source.PODCAST -> SkipButton(PixelIcons.Rewind, "15", stringResource(R.string.skip_back), hasTracks) {
+                commands.skipBy(-PlaybackService.SKIP_BACK_MS)
+            }
+        }
+        if (state.source == Source.MUSIC) SquareIconButton(
             Icons.Outlined.Shuffle, stringResource(R.string.shuffle), { commands.setShuffle(!state.shuffle) },
             tint = if (state.shuffle) aw.cyan else aw.muted,
             // Not by colour alone: an underline when on, and the state for TalkBack.
@@ -435,7 +495,14 @@ private fun Transport(state: PlayerState, commands: PlayerCommands) {
             PixelIcons.Next, stringResource(R.string.action_next), commands::next, size = 52.dp, iconSize = 26.dp,
             enabled = hasTracks,
         )
-        SquareIconButton(
+        when (state.source) {
+            Source.MUSIC -> Unit
+            Source.RADIO -> Spacer(Modifier.size(48.dp))
+            Source.PODCAST -> SkipButton(PixelIcons.Forward, "30", stringResource(R.string.skip_forward), hasTracks) {
+                commands.skipBy(PlaybackService.SKIP_FORWARD_MS)
+            }
+        }
+        if (state.source == Source.MUSIC) SquareIconButton(
             if (state.settings.repeat == RepeatMode.ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
             stringResource(
                 when (state.settings.repeat) {
@@ -452,6 +519,20 @@ private fun Transport(state: PlayerState, commands: PlayerCommands) {
 }
 
 @Composable
+private fun SkipButton(icon: ImageVector, seconds: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    val aw = Aw.colors
+    Column(
+        Modifier.size(48.dp).clickable(enabled = enabled, role = Role.Button, onClickLabel = description, onClick = onClick)
+            .clearAndSetSemantics { contentDescription = description; role = Role.Button; onClick { onClick(); true } },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        val tint = if (enabled) aw.paper else aw.muted.copy(alpha = 0.4f)
+        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        Text(seconds, style = Aw.mono, color = tint)
+    }
+}
+
+@Composable
 private fun QueueRow(
     index: Int,
     track: Track,
@@ -459,7 +540,7 @@ private fun QueueRow(
     isPlaying: Boolean,
     played: Boolean,
     onClick: () -> Unit,
-    onRemove: () -> Unit,
+    onRemove: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val aw = Aw.colors
@@ -500,7 +581,7 @@ private fun QueueRow(
                     modifier = Modifier.padding(horizontal = 8.dp).size(16.dp),
                 )
             }
-            SquareIconButton(
+            if (onRemove != null) SquareIconButton(
                 Icons.Outlined.Close, stringResource(R.string.remove_track, track.title), onRemove,
                 size = 48.dp, iconSize = 16.dp, tint = aw.muted,
             )

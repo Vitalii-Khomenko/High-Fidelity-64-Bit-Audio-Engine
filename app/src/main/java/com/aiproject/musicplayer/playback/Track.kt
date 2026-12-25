@@ -3,6 +3,7 @@ package com.aiproject.musicplayer.playback
 /**
  * A playable item. [uri] is a content://, file:// or http(s):// (DLNA) URI
  * string; a CUE sheet track carries its range in the fragment (see [PlayableUri]).
+ * Radio stations are "radio:<id>", podcast episodes "podcast:<id>:<address>".
  */
 data class Track(
     val uri: String,
@@ -14,7 +15,18 @@ data class Track(
     /** Position on the album (tags or CUE sheet), 0 when unknown. */
     val trackNumber: Int = 0,
     val discNumber: Int = 0,
+    /** Picture on the web (podcasts); files carry their own cover. */
+    val artUrl: String = "",
 )
+
+/** What is playing. Each source has its own queue, so the music queue survives an hour of radio. */
+enum class Source(val id: Int) {
+    MUSIC(0), RADIO(1), PODCAST(2);
+
+    companion object {
+        fun fromId(id: Int): Source = entries.firstOrNull { it.id == id } ?: MUSIC
+    }
+}
 
 enum class RepeatMode(val id: Int) {
     OFF(0), ALL(1), ONE(2);

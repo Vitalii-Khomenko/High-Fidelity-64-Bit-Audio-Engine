@@ -1,5 +1,7 @@
 package com.aiproject.musicplayer.playback
 
+import com.aiproject.musicplayer.radio.RadioStation
+
 /** Commands the UI sends to playback. Implemented by [PlaybackService]. */
 interface PlayerCommands {
     fun playIndex(index: Int)
@@ -8,6 +10,27 @@ interface PlayerCommands {
     fun previous()
     fun stop()
     fun seekTo(positionMs: Long)
+
+    /** Jumps within the track (podcasts: -15 s, +30 s). */
+    fun skipBy(deltaMs: Long)
+
+    /** Plays a radio station; next / previous walk [stations] (the visible list). */
+    fun playRadio(stations: List<RadioStation>, index: Int)
+
+    /** Plays [episode] now: in its place if it is queued, else after the current one. */
+    fun playEpisode(episode: Track)
+
+    /** Plays [episodes] as the new podcast queue. */
+    fun playEpisodes(episodes: List<Track>)
+
+    /** Adds to the end of the podcast queue; false when it is already there. */
+    fun queueEpisode(episode: Track): Boolean
+    fun removeEpisode(index: Int)
+    fun moveEpisode(from: Int, to: Int)
+    fun clearEpisodes()
+
+    /** Shows (without playing) the queue of [source]; what plays now pauses. */
+    fun switchSource(source: Source)
     fun setShuffle(enabled: Boolean)
     fun cycleRepeat()
     fun setVolume(volume: Float)

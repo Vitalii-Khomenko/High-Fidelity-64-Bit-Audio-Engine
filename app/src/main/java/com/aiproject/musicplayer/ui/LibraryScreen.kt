@@ -97,6 +97,7 @@ import com.aiproject.musicplayer.playback.Track
 import com.aiproject.musicplayer.ui.components.AwButton
 import com.aiproject.musicplayer.ui.components.EmptyNote
 import com.aiproject.musicplayer.ui.components.Eyebrow
+import com.aiproject.musicplayer.ui.components.SearchField
 import com.aiproject.musicplayer.ui.components.SectionHeader
 import com.aiproject.musicplayer.ui.components.SquareIconButton
 import com.aiproject.musicplayer.ui.theme.Aw
@@ -228,7 +229,7 @@ private fun CollectionHome(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            SearchField(query, onChange = { query = it })
+            SearchField(query, stringResource(R.string.search_library), onChange = { query = it })
         }
         if (mode == LibraryMode.ALBUMS) {
             items(shownAlbums, key = { "al-${it.albumKey}" }) { album ->
@@ -251,30 +252,6 @@ private fun CollectionHome(
             }
         }
     }
-}
-
-@Composable
-private fun SearchField(query: String, onChange: (String) -> Unit) {
-    val aw = Aw.colors
-    OutlinedTextField(
-        value = query,
-        onValueChange = onChange,
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        placeholder = { Text(stringResource(R.string.search_library), style = Aw.small, color = aw.muted) },
-        leadingIcon = { Icon(Icons.Outlined.Search, null, tint = aw.muted, modifier = Modifier.size(18.dp)) },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                SquareIconButton(Icons.Outlined.Close, stringResource(R.string.clear), { onChange("") }, size = 36.dp, iconSize = 16.dp, tint = aw.muted)
-            }
-        },
-        singleLine = true,
-        textStyle = Aw.body,
-        shape = RectangleShape,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = aw.violet, unfocusedBorderColor = aw.border,
-            focusedTextColor = aw.paper, unfocusedTextColor = aw.paper, cursorColor = aw.violet,
-        ),
-    )
 }
 
 @Composable
@@ -339,7 +316,7 @@ private fun FoldersHome(state: PlayerState, commands: PlayerCommands, onOpen: (L
     val q = query.trim().lowercase()
     val shown = if (q.isEmpty()) all else all.filter { q in it.name.lowercase() || q in it.parent.lowercase() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-        item { SearchField(query, onChange = { query = it }) }
+        item { SearchField(query, stringResource(R.string.search_library), onChange = { query = it }) }
         item { Spacer(Modifier.height(10.dp)) }
         items(shown, key = { it.uri }) { folder ->
             Row(

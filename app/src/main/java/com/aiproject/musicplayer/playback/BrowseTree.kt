@@ -14,12 +14,18 @@ import com.aiproject.musicplayer.library.CoverProvider
 import com.aiproject.musicplayer.library.LibraryIndex
 import com.aiproject.musicplayer.library.LibraryFolders
 import com.aiproject.musicplayer.library.SafTreeScanner
+import com.aiproject.musicplayer.podcast.PodcastStore
+import com.aiproject.musicplayer.radio.RadioStation
+import com.aiproject.musicplayer.radio.RadioStations
+import com.aiproject.musicplayer.radio.RadioStore
 import kotlinx.coroutines.flow.first
 
 /**
  * Browse tree for Android Auto and other media browsers:
  *
  *   Queue      → tracks of the current queue
+ *   Radio      → stations, favourites first
+ *   Podcasts   → the podcast queue, then downloaded episodes
  *   Playlists  → saved playlists → their tracks
  *   Folders    → saved SAF folders → subfolders and tracks
  *
@@ -54,9 +60,24 @@ class BrowseTree(private val context: Context) {
         browsable(MediaId.Queue, context.getString(R.string.queue), R.drawable.ic_auto_queue),
         browsable(MediaId.Albums, context.getString(R.string.albums), R.drawable.ic_auto_playlist),
         browsable(MediaId.Artists, context.getString(R.string.artists), R.drawable.ic_auto_queue),
+        browsable(MediaId.Radio, context.getString(R.string.tab_radio), R.drawable.ic_auto_radio),
+        browsable(MediaId.Podcasts, context.getString(R.string.tab_podcasts), R.drawable.ic_auto_podcast),
         browsable(MediaId.Playlists, context.getString(R.string.playlists), R.drawable.ic_auto_playlist),
         browsable(MediaId.Folders, context.getString(R.string.folders), R.drawable.ic_auto_folder),
     )
+
+    fun radioStations(): List<RadioStation> {
+        val favourites = RadioStore.get(context).favourites.value
+        return RadioStations.all.sortedBy { it.id !in favourites }   // stable: the rest keeps its order
+    }
+
+    fun radioChildren(): List<MediaItem> = radioStations().map { playable(MediaId.Station(it.id), it.toTrack()) }
+
+    fun podcastTracks(queue: List<Track>): List<Track> =
+        (queue + PodcastStore.get(context).downloads.value.map { it.toTrack() }).distinctBy { it.uri }
+
+    fun podcastChildren(queue: List<Track>): List<MediaItem> =
+        podcastTracks(queue).take(MAX_QUEUE_ITEMS).map { playable(MediaId.Episode(it.uri), it) }
 
     suspend fun albumsChildren(): List<MediaItem> = library.albums().first().map { albumItem(it) }
 

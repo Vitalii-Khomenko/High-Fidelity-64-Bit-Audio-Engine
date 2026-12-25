@@ -32,6 +32,9 @@ object PixelIcons {
     val Next = build("Next", 11f, cells(1, 2, 1, 7, 2, 3, 1, 5, 3, 4, 1, 3, 4, 5, 1, 1, 5, 2, 1, 7, 6, 3, 1, 5, 7, 4, 1, 3, 8, 5, 1, 1, 9, 2, 1, 7))
     val Previous = build("Previous", 11f, cells(1, 2, 1, 7, 2, 5, 1, 1, 3, 4, 1, 3, 4, 3, 1, 5, 5, 2, 1, 7, 6, 5, 1, 1, 7, 4, 1, 3, 8, 3, 1, 5, 9, 2, 1, 7))
 
+    val Rewind = build("Rewind", 11f, cells(9, 2, 1, 7, 8, 3, 1, 5, 7, 4, 1, 3, 6, 5, 1, 1, 4, 2, 1, 7, 3, 3, 1, 5, 2, 4, 1, 3, 1, 5, 1, 1))
+    val Forward = build("Forward", 11f, cells(1, 2, 1, 7, 2, 3, 1, 5, 3, 4, 1, 3, 4, 5, 1, 1, 6, 2, 1, 7, 7, 3, 1, 5, 8, 4, 1, 3, 9, 5, 1, 1))
+
     /** Half-filled pixel disc used by the site's theme toggle. */
     val Theme = build(
         "Theme", 7f,

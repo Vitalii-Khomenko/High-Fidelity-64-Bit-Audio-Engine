@@ -127,7 +127,7 @@ object CoverArt {
         }
     }
 
-    private fun decodeBytes(bytes: ByteArray, px: Int): Bitmap? {
+    internal fun decodeBytes(bytes: ByteArray, px: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -136,7 +136,7 @@ object CoverArt {
         return scaleDown(decoded, px)
     }
 
-    private fun decodeFile(file: File, px: Int): Bitmap? {
+    internal fun decodeFile(file: File, px: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
         if (bounds.outWidth <= 0) return null
@@ -169,7 +169,7 @@ object CoverArt {
         }
     }
 
-    private fun sha1(text: String): String = sha1(text.toByteArray(Charsets.UTF_8))
+    internal fun sha1(text: String): String = sha1(text.toByteArray(Charsets.UTF_8))
 
     private fun sha1(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-1").digest(bytes).joinToString("") { "%02x".format(it) }

@@ -15,6 +15,10 @@ sealed interface MediaId {
     data object Folders : MediaId
     data object Albums : MediaId
     data object Artists : MediaId
+    data object Radio : MediaId
+    data object Podcasts : MediaId
+    data class Station(val id: String) : MediaId
+    data class Episode(val uri: String) : MediaId
     data class Album(val key: String) : MediaId
     data class Artist(val key: String) : MediaId
     data class AlbumTrack(val key: String, val index: Int) : MediaId
@@ -32,6 +36,10 @@ sealed interface MediaId {
         Folders -> "folders"
         Albums -> "albums"
         Artists -> "artists"
+        Radio -> "radio"
+        Podcasts -> "podcasts"
+        is Station -> join("rs", id)
+        is Episode -> join("ep", uri)
         is Album -> join("al", key)
         is Artist -> join("ar", key)
         is AlbumTrack -> join("at", key, index.toString())
@@ -60,6 +68,8 @@ sealed interface MediaId {
                 "folders" -> return Folders
                 "albums" -> return Albums
                 "artists" -> return Artists
+                "radio" -> return Radio
+                "podcasts" -> return Podcasts
             }
             val parts = value.split(SEPARATOR)
             val fields = try {
@@ -76,6 +86,8 @@ sealed interface MediaId {
                     "ft" -> FolderTrack(fields[0], fields[1], fields[2], fields[3].toInt())
                     "al" -> Album(fields[0])
                     "ar" -> Artist(fields[0])
+                    "rs" -> Station(fields[0])
+                    "ep" -> Episode(fields[0])
                     "at" -> AlbumTrack(fields[0], fields[1].toInt())
                     else -> null
                 }

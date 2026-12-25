@@ -21,7 +21,7 @@ class PlayerWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         // Not playing (the service updates the widget itself): show what would resume.
-        val saved = runCatching { PlayerStore(context).loadQueue() }.getOrNull()
+        val saved = runCatching { PlayerStore(context).let { it.loadQueue(it.loadSource()) } }.getOrNull()
         val track = saved?.tracks?.getOrNull(saved.index)
         manager.updateAppWidget(ids, views(context, track?.title, track?.artist?.ifBlank { track.folder }, playing = false, cover = null))
     }

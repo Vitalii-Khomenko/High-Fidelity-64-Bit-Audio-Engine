@@ -60,6 +60,7 @@ import com.aiproject.musicplayer.playback.PlaybackSpeed
 import com.aiproject.musicplayer.playback.PlayerCommands
 import com.aiproject.musicplayer.playback.PlayerState
 import com.aiproject.musicplayer.playback.ReplayGainMode
+import com.aiproject.musicplayer.playback.Source
 import com.aiproject.musicplayer.playback.SpeedMode
 import com.aiproject.musicplayer.ui.components.AwButton
 import com.aiproject.musicplayer.ui.components.Eyebrow
@@ -86,7 +87,8 @@ fun SoundScreen(state: PlayerState, commands: PlayerCommands) {
 
         // 02 Speed
         Spacer(Modifier.height(24.dp))
-        var speed by remember(settings.speed) { mutableFloatStateOf(settings.speed) }
+        var speed by remember(state.speed) { mutableFloatStateOf(state.speed) }
+        val live = state.source == Source.RADIO
         SectionHeader("02", stringResource(R.string.speed), aw.amber) {
             Text("%.2f×".format(speed), style = Aw.heading, color = aw.paper)
         }
@@ -96,14 +98,19 @@ fun SoundScreen(state: PlayerState, commands: PlayerCommands) {
             valueRange = PlaybackSpeed.MIN..PlaybackSpeed.MAX,
             onValueChangeFinished = { commands.setSpeed(speed) },
             tone = aw.amber,
+            enabled = !live,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             PlaybackSpeed.PRESETS.forEach { preset ->
                 AwButton(
                     "%.2f×".format(preset), { commands.setSpeed(preset) },
-                    tone = if (preset == settings.speed) aw.amber else null,
+                    tone = if (preset == state.speed) aw.amber else null, enabled = !live,
                 )
             }
+        }
+        if (state.source != Source.MUSIC) {
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(if (live) R.string.speed_radio_hint else R.string.speed_podcast_hint), style = Aw.small, color = aw.amber)
         }
         Spacer(Modifier.height(12.dp))
         Eyebrow(stringResource(R.string.stretch_profile))

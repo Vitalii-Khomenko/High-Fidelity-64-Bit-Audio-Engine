@@ -21,22 +21,28 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.aiproject.musicplayer.library.CoverArt
+import com.aiproject.musicplayer.library.RemoteArt
 import com.aiproject.musicplayer.ui.theme.Aw
 
 /**
- * Square cover of a track (embedded picture or folder picture). While loading,
+ * Square cover of a track (embedded picture or folder picture), or the web
+ * picture [artUrl] of a podcast. While loading,
  * and when there is none, a pixel mark on ink stands in, tinted by [seed] so
  * neighbouring albums do not look identical.
  */
 @Composable
-fun Cover(trackUri: String?, size: Dp, modifier: Modifier = Modifier, seed: String = trackUri.orEmpty()) {
+fun Cover(trackUri: String?, size: Dp, modifier: Modifier = Modifier, seed: String = trackUri.orEmpty(), artUrl: String = "") {
     val aw = Aw.colors
     val context = LocalContext.current
     val preview = LocalInspectionMode.current
     val px = with(LocalDensity.current) { size.roundToPx() }.coerceIn(64, CoverArt.MAX_PX)
-    val image by produceState<ImageBitmap?>(null, trackUri, px) {
-        value = if (preview || trackUri == null) null
-        else runCatching { CoverArt.load(context, trackUri, px)?.asImageBitmap() }.getOrNull()
+    val image by produceState<ImageBitmap?>(null, trackUri, artUrl, px) {
+        value = when {
+            preview -> null
+            artUrl.isNotEmpty() -> runCatching { RemoteArt.load(context, artUrl, px)?.asImageBitmap() }.getOrNull()
+            trackUri != null -> runCatching { CoverArt.load(context, trackUri, px)?.asImageBitmap() }.getOrNull()
+            else -> null
+        }
     }
     Box(modifier.then(Modifier.background(aw.raised).border(1.dp, aw.line))) {
         val bitmap = image

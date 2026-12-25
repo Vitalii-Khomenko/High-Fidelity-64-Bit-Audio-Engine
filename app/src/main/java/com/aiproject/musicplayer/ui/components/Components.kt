@@ -4,10 +4,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -23,8 +25,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
@@ -40,7 +47,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -49,6 +58,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.aiproject.musicplayer.R
 import com.aiproject.musicplayer.ui.theme.Aw
 import com.aiproject.musicplayer.ui.theme.AwColors
 
@@ -332,6 +342,64 @@ fun EmptyNote(title: String, text: String, modifier: Modifier = Modifier, action
         Text(text, style = Aw.body, color = aw.text)
         Spacer(Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), content = actions)
+    }
+}
+
+@Composable
+fun SearchField(query: String, placeholder: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, tone: Color = Aw.colors.violet) {
+    val aw = Aw.colors
+    OutlinedTextField(
+        value = query,
+        onValueChange = onChange,
+        modifier = modifier.fillMaxWidth().padding(top = 4.dp),
+        placeholder = { Text(placeholder, style = Aw.small, color = aw.muted) },
+        leadingIcon = { Icon(Icons.Outlined.Search, null, tint = aw.muted, modifier = Modifier.size(18.dp)) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                SquareIconButton(Icons.Outlined.Close, stringResource(R.string.clear), { onChange("") }, size = 36.dp, iconSize = 16.dp, tint = aw.muted)
+            }
+        },
+        singleLine = true,
+        textStyle = Aw.body,
+        shape = RectangleShape,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = tone, unfocusedBorderColor = aw.border,
+            focusedTextColor = aw.paper, unfocusedTextColor = aw.paper, cursorColor = tone,
+        ),
+    )
+}
+
+/** Filter options that scroll sideways when they do not fit; the selected one carries the tone. */
+@Composable
+fun <T> ChoiceRow(
+    options: List<T>,
+    selected: T,
+    label: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    tone: Color = Aw.colors.cyan,
+    contentPadding: Dp = 20.dp,
+) {
+    val aw = Aw.colors
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = contentPadding).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        options.forEach { option ->
+            val isSelected = option == selected
+            Box(
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .background(if (isSelected) tone.copy(alpha = 0.12f) else Color.Transparent)
+                    .border(1.dp, if (isSelected) tone else aw.border)
+                    .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(option) }
+                    .drawBehind { if (isSelected) drawRect(tone, Offset.Zero, Size(size.width, 2.dp.toPx())) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label(option).uppercase(), style = Aw.navLabel, color = if (isSelected) tone else aw.muted, maxLines = 1)
+            }
+        }
     }
 }
 

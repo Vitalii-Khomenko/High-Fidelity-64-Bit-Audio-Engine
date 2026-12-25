@@ -26,6 +26,8 @@ data class PlayerSettings(
     val bitPerfect: Boolean = false,
     /** The app's own USB Audio Class driver for USB DACs (any Android version). */
     val ownUsbDriver: Boolean = false,
+    /** Podcasts keep their own speed: music returns to its own. */
+    val podcastSpeed: Float = 1f,
 )
 
 data class SavedQueue(
@@ -33,8 +35,6 @@ data class SavedQueue(
     val index: Int,
     val shuffle: Boolean,
     val order: List<Int>,
-    val resumeUri: String?,
-    val resumePositionMs: Long,
 )
 
 /**
@@ -71,6 +71,7 @@ class PlayerStore(context: Context) {
         renderer = prefs.getBoolean(KEY_RENDERER, false),
         bitPerfect = prefs.getBoolean(KEY_BIT_PERFECT, false),
         ownUsbDriver = prefs.getBoolean(KEY_OWN_USB_DRIVER, false),
+        podcastSpeed = PlaybackSpeed.clamp(prefs.getFloat(KEY_PODCAST_SPEED, 1f)),
     )
 
     fun saveSettings(s: PlayerSettings) {
@@ -92,39 +93,54 @@ class PlayerStore(context: Context) {
             .putBoolean(KEY_RENDERER, s.renderer)
             .putBoolean(KEY_BIT_PERFECT, s.bitPerfect)
             .putBoolean(KEY_OWN_USB_DRIVER, s.ownUsbDriver)
+            .putFloat(KEY_PODCAST_SPEED, s.podcastSpeed)
             .apply()
     }
 
-    fun loadQueue(): SavedQueue {
-        val tracks = decodeTracks(prefs.getString(KEY_QUEUE, null))
+    fun loadSource(): Source = Source.fromId(prefs.getInt(KEY_SOURCE, Source.MUSIC.id))
+
+    fun saveSource(source: Source) = prefs.edit().putInt(KEY_SOURCE, source.id).apply()
+
+    /** Music keeps the keys of earlier versions; the other queues have a prefix. */
+    private fun key(source: Source, name: String) = when (source) {
+        Source.MUSIC -> name
+        Source.RADIO -> "radio_$name"
+        Source.PODCAST -> "podcast_$name"
+    }
+
+    fun loadQueue(source: Source): SavedQueue {
+        val tracks = decodeTracks(prefs.getString(key(source, KEY_QUEUE), null))
         return SavedQueue(
             tracks = tracks,
-            index = prefs.getInt(KEY_INDEX, -1),
-            shuffle = prefs.getBoolean(KEY_SHUFFLE, false),
-            order = decodeInts(prefs.getString(KEY_SHUFFLE_ORDER, null)),
-            resumeUri = prefs.getString(KEY_RESUME_URI, null),
-            resumePositionMs = prefs.getFloat(KEY_RESUME_POS, 0f).toLong(),
+            index = prefs.getInt(key(source, KEY_INDEX), -1),
+            shuffle = prefs.getBoolean(key(source, KEY_SHUFFLE), false),
+            order = decodeInts(prefs.getString(key(source, KEY_SHUFFLE_ORDER), null)),
         )
     }
 
-    fun saveTracks(tracks: List<Track>) {
-        prefs.edit().putString(KEY_QUEUE, encodeTracks(tracks)).apply()
+    fun saveTracks(source: Source, tracks: List<Track>) {
+        prefs.edit().putString(key(source, KEY_QUEUE), encodeTracks(tracks)).apply()
     }
 
-    fun savePosition(index: Int, shuffle: Boolean, order: List<Int>) {
+    fun savePosition(source: Source, index: Int, shuffle: Boolean, order: List<Int>) {
         prefs.edit()
-            .putInt(KEY_INDEX, index)
-            .putBoolean(KEY_SHUFFLE, shuffle)
-            .putString(KEY_SHUFFLE_ORDER, JSONArray(order).toString())
+            .putInt(key(source, KEY_INDEX), index)
+            .putBoolean(key(source, KEY_SHUFFLE), shuffle)
+            .putString(key(source, KEY_SHUFFLE_ORDER), JSONArray(order).toString())
             .apply()
     }
 
+    /** Music only: podcasts remember every episode (PodcastStore), radio has no position. */
     fun saveResumePoint(uri: String?, positionMs: Long) {
         val editor = prefs.edit()
         if (uri == null || positionMs <= 0L) editor.remove(KEY_RESUME_URI).remove(KEY_RESUME_POS)
         else editor.putString(KEY_RESUME_URI, uri).putFloat(KEY_RESUME_POS, positionMs.toFloat())
         editor.apply()
     }
+
+    /** The music track that was playing last and its position. */
+    fun resumePoint(): Pair<String, Long>? =
+        prefs.getString(KEY_RESUME_URI, null)?.let { it to prefs.getFloat(KEY_RESUME_POS, 0f).toLong() }
 
     // ── Books mode ───────────────────────────────────────────────────────────
 
@@ -185,6 +201,8 @@ class PlayerStore(context: Context) {
         private const val KEY_RENDERER = "dlna_renderer"
         private const val KEY_BIT_PERFECT = "bit_perfect_usb"
         private const val KEY_OWN_USB_DRIVER = "own_usb_driver"
+        private const val KEY_PODCAST_SPEED = "podcast_speed"
+        private const val KEY_SOURCE = "source"
 
         fun encodeTracks(tracks: List<Track>): String = JSONArray().apply {
             tracks.forEach { t ->
@@ -193,6 +211,7 @@ class PlayerStore(context: Context) {
                 if (t.album.isNotEmpty()) o.put("album", t.album)
                 if (t.trackNumber > 0) o.put("track", t.trackNumber)
                 if (t.discNumber > 0) o.put("disc", t.discNumber)
+                if (t.artUrl.isNotEmpty()) o.put("art", t.artUrl)
                 put(o)
             }
         }.toString()
@@ -208,6 +227,7 @@ class PlayerStore(context: Context) {
                         uri, o.optString("name", uri), o.optString("folder", ""), o.optLong("durationMs", 0L),
                         artist = o.optString("artist", ""), album = o.optString("album", ""),
                         trackNumber = o.optInt("track", 0), discNumber = o.optInt("disc", 0),
+                        artUrl = o.optString("art", ""),
                     )
                 }
             } catch (_: Exception) {

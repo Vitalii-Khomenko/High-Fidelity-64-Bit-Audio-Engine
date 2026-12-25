@@ -24,8 +24,8 @@ android {
         applicationId = "com.aiproject.musicplayer"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2200
-        versionName = "0.22.0"
+        versionCode = 2300
+        versionName = "0.23.0"
 
         externalNativeBuild {
             cmake {
@@ -136,6 +136,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     testImplementation("junit:junit:4.13.2")
+    // The real org.json: android.jar only has stubs that throw.
+    testImplementation("org.json:json:20261213")
     testImplementation("io.mockk:mockk:1.14.13")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

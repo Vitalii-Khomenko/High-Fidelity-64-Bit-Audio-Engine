@@ -52,8 +52,18 @@ import com.aiproject.musicplayer.library.DlnaPlaybackCache
 import com.aiproject.musicplayer.library.LibraryFolders
 import com.aiproject.musicplayer.library.LibraryIndex
 import com.aiproject.musicplayer.library.MediaStoreScanner
+import com.aiproject.musicplayer.library.Playable
 import com.aiproject.musicplayer.library.PlaylistOrdering
+import com.aiproject.musicplayer.library.RemoteArt
 import com.aiproject.musicplayer.library.SafTreeScanner
+import com.aiproject.musicplayer.podcast.EpisodeCache
+import com.aiproject.musicplayer.podcast.EpisodeUri
+import com.aiproject.musicplayer.podcast.PodcastStore
+import com.aiproject.musicplayer.podcast.Progress
+import com.aiproject.musicplayer.radio.RadioStation
+import com.aiproject.musicplayer.radio.RadioStations
+import com.aiproject.musicplayer.radio.RadioStore
+import com.aiproject.musicplayer.radio.RadioStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -132,7 +142,21 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     private var publishedQueue: List<Track>? = null     // what the session queue currently shows
     private var publishedWindow = 0 to 0
     private var lastError: String? = null               // shown by Android Auto until the next start
-    private val queue = PlaybackQueue()
+    // One queue per source: radio and podcasts leave the music queue as it was.
+    private val queues = Source.entries.associateWith { PlaybackQueue() }
+    private val music = queues.getValue(Source.MUSIC)
+    private val episodes = queues.getValue(Source.PODCAST)
+    private var source = Source.MUSIC
+    private val queue: PlaybackQueue get() = queues.getValue(source)   // the one being played
+    private lateinit var podcastStore: PodcastStore
+    private lateinit var locks: NetworkLocks
+    // Radio
+    private var radio: RadioStream? = null
+    private var radioTitleJob: Job? = null
+    private var radioStartedAt = 0L
+    private var streamTitle = ""
+    private var buffering = false
+    private var movedAt = 0L                        // when the position last changed
     private val focusPolicy = AudioFocusPolicy()
     private var focusRequest: AudioFocusRequest? = null
 
@@ -217,6 +241,8 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         super.onCreate()
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         store = PlayerStore(this)
+        podcastStore = PodcastStore.get(this)
+        locks = NetworkLocks(this)
         engine = AudioEngine()
         createNotificationChannel()
         setupSession()
@@ -264,6 +290,8 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         when (val id = MediaId.parse(parentId)) {
             MediaId.Root -> result.sendResult(browseTree.rootChildren().toMutableList())
             MediaId.Queue -> result.sendResult(browseTree.queueChildren(queue.tracks, queue.currentIndex).toMutableList())
+            MediaId.Radio -> result.sendResult(browseTree.radioChildren().toMutableList())
+            MediaId.Podcasts -> result.sendResult(browseTree.podcastChildren(episodes.tracks).toMutableList())
             MediaId.Playlists, MediaId.Folders, is MediaId.Playlist, is MediaId.Folder,
             MediaId.Albums, MediaId.Artists, is MediaId.Album, is MediaId.Artist -> {
                 result.detach()
@@ -324,8 +352,17 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
             is MediaId.AlbumTrack -> playLibrary(id.index) { browseTree.albumTracks(id.key) }
             is MediaId.Artist -> playLibrary { browseTree.artistTracks(id.key) }
             MediaId.Queue -> play()
+            is MediaId.Station -> playStation(id.id)
+            is MediaId.Episode -> playEpisode(browseTree.podcastTracks(episodes.tracks).firstOrNull { it.uri == id.uri } ?: return)
             else -> Unit
         }
+    }
+
+    /** A station by id, with all stations as the list next / previous walk. */
+    private fun playStation(id: String) {
+        val stations = browseTree.radioStations()
+        val index = stations.indexOfFirst { it.id == id }
+        if (index >= 0) playRadio(stations, index)
     }
 
     private fun playLibrary(index: Int = 0, load: suspend () -> List<Track>) {
@@ -357,6 +394,12 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
             playIndex(inQueue)
             return
         }
+        val stations = RadioStations.all
+        val named = MediaSearch.normalize(query)
+        stations.firstOrNull { MediaSearch.normalize(it.name) == named }?.let {
+            playStation(it.id)
+            return
+        }
         scope.launch {
             val playlist = runCatching { withContext(Dispatchers.IO) { browseTree.playlistByName(query) } }.getOrNull()
             if (playlist != null) {
@@ -369,7 +412,9 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
                 return@launch
             }
             val folder = runCatching { withContext(Dispatchers.IO) { browseTree.matchingFolder(query) } }.getOrNull()
+            val station = stations.getOrNull(MediaSearch.bestMatch(query, stations.map { it.name }))
             if (folder != null) importFolder(folder.treeUri, folder.documentId, folder.label, play = true)
+            else if (station != null) playStation(station.id)
             else reportError(query)
         }
     }
@@ -430,6 +475,9 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         stopRenderer()
         saveResumePoint()
         if (volumeSaveJob?.isActive == true) store.saveSettings(settings)   // a volume change not yet saved
+        closeRadio()
+        EpisodeCache.retainOnly(null)
+        locks.hold(false)
         scope.cancel()
         try { unregisterReceiver(noisyReceiver) } catch (_: Exception) {}
         usbDriver.disable()   // queued before engine.release() on the engine thread
@@ -453,6 +501,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     /** Replaces the queue and starts [startIndex]. */
     override fun setQueue(tracks: List<Track>, startIndex: Int, play: Boolean) {
         rememberCurrentPosition()
+        activate(Source.MUSIC)
         queue.replace(tracks, -1)
         queue.repeat = settings.repeat
         queueChanged(saveTracks = true)
@@ -465,15 +514,17 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
 
     /** Adds tracks not already queued (sorted with the current sort mode). Returns the count added. */
     override fun addTracks(tracks: List<Track>): Int {
-        val added = queue.append(tracks)
+        val added = music.append(tracks)
         if (added > 0) {
-            queue.sort(PlaylistOrdering.comparator(settings.sortMode))
-            queueChanged(saveTracks = true)
+            music.sort(PlaylistOrdering.comparator(settings.sortMode))
+            queueChanged(saveTracks = true, of = Source.MUSIC)
         }
         return added
     }
 
+    /** Removes from the queue being played (stations are not removed). */
     override fun removeAt(index: Int) {
+        if (source == Source.RADIO) return
         val wasCurrent = queue.removeAt(index)
         if (wasCurrent) {
             val next = queue.peekNext(auto = false)
@@ -490,41 +541,222 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     override fun clearQueue() {
         stopEngine()
         queue.clear()
-        store.saveResumePoint(null, 0)
+        if (source == Source.MUSIC) store.saveResumePoint(null, 0)
         queueChanged(saveTracks = true)
     }
 
     override fun sortQueue(mode: SortMode) {
         updateSettings(settings.copy(sortMode = mode))
-        queue.sort(PlaylistOrdering.comparator(mode))
-        queueChanged(saveTracks = true)
+        music.sort(PlaylistOrdering.comparator(mode))
+        queueChanged(saveTracks = true, of = Source.MUSIC)
     }
 
     override fun setShuffle(enabled: Boolean) {
-        queue.setShuffle(enabled)
-        queueChanged(saveTracks = false)
+        music.setShuffle(enabled)
+        queueChanged(saveTracks = false, of = Source.MUSIC)
     }
 
     override fun cycleRepeat() {
         val next = settings.repeat.next()
-        queue.repeat = next
+        music.repeat = next
         updateSettings(settings.copy(repeat = next))
-        queueChanged(saveTracks = false)
+        queueChanged(saveTracks = false, of = Source.MUSIC)
+    }
+
+    // ── Radio and podcasts ───────────────────────────────────────────────────
+
+    /** Makes [to] the source being played. The caller has remembered the position and starts or selects a track next. */
+    private fun activate(to: Source) {
+        if (to == source) return
+        invalidatePreload()
+        lastPreloadedUri = null
+        closeRadio()
+        source = to
+        loadedUri = null
+        pendingStartMs = 0L
+        lastError = null
+        store.saveSource(to)
+        applySpeed()
+    }
+
+    override fun switchSource(source: Source) {
+        if (source == this.source) return
+        if (wantPlaying || loadJob?.isActive == true) pauseInternal(keepFocus = false) else rememberCurrentPosition()
+        activate(source)
+        selectCurrent(resumePosition())
+    }
+
+    override fun playRadio(stations: List<RadioStation>, index: Int) {
+        val station = stations.getOrNull(index) ?: return
+        val same = source == Source.RADIO && queue.current?.uri == station.toTrack().uri
+        if (!same) rememberCurrentPosition()
+        activate(Source.RADIO)
+        queue.replace(stations.map { it.toTrack() }, index)
+        queue.repeat = RepeatMode.ALL
+        consecutiveFailures = 0
+        queueChanged(saveTracks = true)
+        if (!same || !wantPlaying) startCurrent(startMs = 0L)
+    }
+
+    override fun playEpisode(episode: Track) {
+        rememberCurrentPosition()
+        activate(Source.PODCAST)
+        val id = EpisodeUri.id(episode.uri)
+        var index = queue.tracks.indexOfFirst { EpisodeUri.id(it.uri) == id }
+        if (index < 0) {
+            queue.append(listOf(episode))
+            index = queue.currentIndex + 1
+            queue.move(queue.size - 1, index)
+        }
+        queue.jumpTo(index)
+        consecutiveFailures = 0
+        queueChanged(saveTracks = true)
+        startCurrent(startMs = bookmarkFor(queue.current))
+    }
+
+    override fun playEpisodes(episodes: List<Track>) {
+        if (episodes.isEmpty()) return
+        rememberCurrentPosition()
+        activate(Source.PODCAST)
+        queue.replace(episodes, 0)
+        consecutiveFailures = 0
+        queueChanged(saveTracks = true)
+        startCurrent(startMs = bookmarkFor(queue.current))
+    }
+
+    override fun queueEpisode(episode: Track): Boolean {
+        val id = EpisodeUri.id(episode.uri)
+        if (episodes.tracks.any { EpisodeUri.id(it.uri) == id }) return false
+        episodes.append(listOf(episode))
+        queueChanged(saveTracks = true, of = Source.PODCAST)
+        return true
+    }
+
+    override fun removeEpisode(index: Int) {
+        if (source == Source.PODCAST) {
+            removeAt(index)
+        } else {
+            episodes.removeAt(index)
+            queueChanged(saveTracks = true, of = Source.PODCAST)
+        }
+    }
+
+    override fun moveEpisode(from: Int, to: Int) {
+        episodes.move(from, to)
+        queueChanged(saveTracks = true, of = Source.PODCAST)
+    }
+
+    override fun clearEpisodes() {
+        if (source == Source.PODCAST) {
+            clearQueue()
+        } else {
+            episodes.clear()
+            queueChanged(saveTracks = true, of = Source.PODCAST)
+        }
+    }
+
+    override fun skipBy(deltaMs: Long) {
+        val now = _position.value
+        val target = (now.positionMs + deltaMs).coerceAtLeast(0L)
+        seekTo(if (now.durationMs > 0L) target.coerceAtMost((now.durationMs - 1_000L).coerceAtLeast(0L)) else target)
+    }
+
+    private fun closeRadio() {
+        radioTitleJob?.cancel()
+        radioTitleJob = null
+        radio?.close()
+        radio = null
+        streamTitle = ""
+        buffering = false
+    }
+
+    /** Connects to a station and starts it once enough is buffered; returns why it failed, or null. */
+    private suspend fun openRadio(track: Track): String? {
+        val station = RadioStations.byTrack(track.uri) ?: return "unknown station"
+        delay(RADIO_SETTLE_MS)   // skipping through the list connects only to the last one
+        val stations = RadioStore.get(this)
+        val stream = RadioStream(station, stations.urls(station)) { url -> stations.rememberUrl(station, url) }
+        radio = stream
+        radioTitleJob = scope.launch {
+            stream.title.collect { title ->
+                if (title == streamTitle) return@collect
+                streamTitle = title
+                publish()
+                updateSessionMetadata()
+            }
+        }
+        if (!stream.awaitReady()) return stream.failure ?: "no audio received"
+        return withContext(engineDispatcher) {
+            if (!engine.loadLive(stream.streamId)) return@withContext engine.lastLoadError().ifEmpty { "could not open the stream" }
+            ensureActive()
+            if (engine.play()) null else "loaded, but playback did not start (output stream)"
+        }.also { radioStartedAt = SystemClock.elapsedRealtime() }
+    }
+
+    /** The engine reached the end of a live stream. */
+    private fun onRadioEnded() {
+        val track = queue.current ?: return
+        val reason = radio?.failure
+        // Still connected: the station switched to another format. Open it again, but not in a circle.
+        if (reason == null && SystemClock.elapsedRealtime() - radioStartedAt > RADIO_REOPEN_MS) startCurrent(startMs = 0L)
+        else failCurrent(track, auto = false, reason = reason ?: "the stream ended")
+    }
+
+    /** Opens an episode and starts it at [startMs]; returns why it failed, or null. */
+    private suspend fun openEpisode(track: Track, startMs: Long): String? {
+        val id = EpisodeUri.id(track.uri) ?: return "bad episode id"
+        val url = EpisodeUri.url(track.uri) ?: return "bad episode address"
+        val playable = EpisodeCache.resolve(this, id, url)
+        loadAndPlay(playable, null, startMs)?.let { reason ->
+            if (playable.streamId == 0L) return reason
+            // Not every format can be followed while it downloads: get all of it first.
+            ErrorLog.warn("podcast", "\"${track.title}\" cannot be streamed ($reason): downloading it first")
+            return loadAndPlay(EpisodeCache.resolve(this, id, url, allowStream = false), null, startMs)
+        }
+        return null
+    }
+
+    private suspend fun loadAndPlay(playable: Playable, measured: DoubleArray?, startMs: Long): String? = withContext(engineDispatcher) {
+        if (!engine.load(this@PlaybackService, playable.uri, settings.replayGain, measured, playable)) {
+            return@withContext engine.lastLoadError().ifEmpty { "could not open the file" }
+        }
+        if (startMs > 0L) engine.seekTo(startMs)
+        ensureActive()  // a newer request replaced this one: load, but do not start
+        if (engine.play()) null else "loaded, but playback did not start (output stream)"
+    }
+
+    private fun onEpisodeEnded(positionMs: Long, durationMs: Long) {
+        val track = queue.current ?: return
+        // The decoder also ends where a broken download ends: that is not the end of the episode.
+        val error = EpisodeUri.id(track.uri)?.let(EpisodeCache::lastError)
+        if (error != null && positionMs < durationMs - EPISODE_END_MS) failCurrent(track, auto = false, reason = error)
+        else onTrackEnded()
+    }
+
+    private fun activeSpeed(): Float = when (source) {
+        Source.MUSIC -> settings.speed
+        Source.RADIO -> 1f
+        Source.PODCAST -> settings.podcastSpeed
+    }
+
+    private fun applySpeed() {
+        engine.setSpeed(activeSpeed().toDouble())
+        engine.setSpeedMode(if (source == Source.PODCAST) SpeedMode.SPEECH.id else settings.speedMode.id)
     }
 
     /** Replaces queued tracks by URI (completed tags, durations) without disturbing playback. */
     private fun applyTracks(updates: Map<String, Track>) {
         if (updates.isEmpty()) return
-        val updated = queue.tracks.map { t -> updates[t.uri] ?: t }
-        queue.restore(updated, queue.currentIndex, queue.shuffle, queue.playOrder())
-        queueChanged(saveTracks = true)
+        val updated = music.tracks.map { t -> updates[t.uri] ?: t }
+        music.restore(updated, music.currentIndex, music.shuffle, music.playOrder())
+        queueChanged(saveTracks = true, of = Source.MUSIC)
         if (queue.current?.uri in updates) updateSessionMetadata()
     }
 
     /** Reads tags and durations of queued tracks that lack them, in small batches. */
     private fun scheduleEnrichment() {
         if (enrichJob?.isActive == true) return
-        val pending = queue.tracks.filter { it.uri !in probed && TrackProbe.needs(it) }
+        val pending = music.tracks.filter { it.uri !in probed && TrackProbe.needs(it) }
         if (pending.isEmpty()) return
         enrichJob = scope.launch {
             val keepTitle = settings.contentMode == ContentMode.BOOKS
@@ -615,6 +847,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         rememberCurrentPosition()
         wantPlaying = false
         loadJob?.cancel()
+        closeRadio()
         transport { engine.stop() }
         pendingStartMs = 0L
         _position.value = _position.value.copy(positionMs = 0L)
@@ -631,7 +864,9 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     }
 
     override fun previous() {
-        if (_position.value.positionMs > RESTART_THRESHOLD_MS || queue.peekPrevious() < 0) {
+        if (source == Source.RADIO) {
+            if (queue.peekPrevious() < 0) return
+        } else if (_position.value.positionMs > RESTART_THRESHOLD_MS || queue.peekPrevious() < 0) {
             seekTo(0L)
             return
         }
@@ -641,6 +876,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     }
 
     override fun seekTo(positionMs: Long) {
+        if (source == Source.RADIO) return
         val target = positionMs.coerceAtLeast(0L)
         _position.value = _position.value.copy(positionMs = target)
         if (loadedUri != null && loadedUri == queue.current?.uri) {
@@ -681,14 +917,18 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
 
     override fun setSpeed(speed: Float) {
         val clamped = PlaybackSpeed.clamp(speed)
-        updateSettings(settings.copy(speed = clamped))
+        when (source) {
+            Source.MUSIC -> updateSettings(settings.copy(speed = clamped))
+            Source.PODCAST -> updateSettings(settings.copy(podcastSpeed = clamped))
+            Source.RADIO -> return
+        }
         engine.setSpeed(clamped.toDouble())
         updateSessionState()
     }
 
     override fun setSpeedMode(mode: SpeedMode) {
         updateSettings(settings.copy(speedMode = mode))
-        engine.setSpeedMode(mode.id)
+        applySpeed()
     }
 
     override fun setEq(eq: EqSettings) {
@@ -764,7 +1004,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
             lastProcessedCount = format.processedSamples
             processedAt = now
         }
-        val path = format?.let { SignalPath.of(it, settings, engineVolume(), now - processedAt < PROCESSED_HOLD_MS) }
+        val path = format?.let { SignalPath.of(it, settings.copy(speed = activeSpeed()), engineVolume(), now - processedAt < PROCESSED_HOLD_MS) }
         if (path == signalPath) return
         signalPath = path
         updateRemoteVolume()
@@ -828,7 +1068,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
 
     /** Measures the current and the next two tracks if they have no ReplayGain tags, one at a time. */
     private fun scheduleAnalysis() {
-        if (!settings.autoAnalyze || analysisJob?.isActive == true) return
+        if (source != Source.MUSIC || !settings.autoAnalyze || analysisJob?.isActive == true) return
         val upcoming = buildList {
             val next = queue.peekNext(auto = true)
             queue.tracks.getOrNull(next)?.let(::add)
@@ -927,15 +1167,15 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         }
 
         override fun setNextUri(uri: String, metadata: String) = onMain {
-            val current = queue.current ?: return@onMain
+            val current = music.current ?: return@onMain
             if (uri.isEmpty()) {
                 rendererNext = null
-                queue.restore(listOf(current), 0, false, emptyList())
+                music.restore(listOf(current), 0, false, emptyList())
             } else {
                 rendererNext = uri to metadata
-                queue.restore(listOf(current, rendererTrack(uri, metadata)).distinctBy { it.uri }, 0, false, emptyList())
+                music.restore(listOf(current, rendererTrack(uri, metadata)).distinctBy { it.uri }, 0, false, emptyList())
             }
-            queueChanged(saveTracks = true)
+            queueChanged(saveTracks = true, of = Source.MUSIC)
         }
 
         override fun play() = onMain {
@@ -1133,11 +1373,17 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         DlnaPlaybackCache.retainOnly(setOfNotNull(track.uri, queue.tracks.getOrNull(queue.peekNext(auto = true))?.uri))
         lastPreloadedUri = null
         loadJob?.cancel()
+        closeRadio()
+        EpisodeCache.retainOnly(EpisodeUri.id(track.uri))
+        // Connecting can take seconds: what played before must not go on meanwhile.
+        if (source != Source.MUSIC) transport { engine.stop() }
         wantPlaying = true
         loadedUri = null
         pendingStartMs = 0L
         _position.value = PlaybackPosition(startMs, track.durationMs)
         publish(loading = true)
+        // Connecting takes a moment: name the new station or episode at once.
+        if (source != Source.MUSIC) updateSessionMetadata()
         saveQueuePosition()
         enterForeground()  // before focus: Android 15+ grants focus only to foreground apps
         if (!requestFocus()) {
@@ -1149,33 +1395,28 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
             return
         }
         loadJob = scope.launch {
-            var failure = "unknown"
-            val ok = try {
-                val resolved = DlnaPlaybackCache.resolve(Uri.parse(track.uri), cacheDir)
-                val playable = resolved.uri
-                val measured = if (settings.replayGain != ReplayGainMode.OFF) {
-                    withContext(Dispatchers.IO) { runCatching { loudness.fallbackFor(track.uri) }.getOrNull() }
-                } else {
-                    null
-                }
-                withContext(engineDispatcher) {
-                    if (!engine.load(this@PlaybackService, playable, settings.replayGain, measured, resolved)) {
-                        failure = engine.lastLoadError().ifEmpty { "could not open the file" }
-                        return@withContext false
+            val failure = try {
+                when (source) {
+                    Source.MUSIC -> {
+                        val resolved = DlnaPlaybackCache.resolve(Uri.parse(track.uri), cacheDir)
+                        val measured = if (settings.replayGain != ReplayGainMode.OFF) {
+                            withContext(Dispatchers.IO) { runCatching { loudness.fallbackFor(track.uri) }.getOrNull() }
+                        } else {
+                            null
+                        }
+                        loadAndPlay(resolved, measured, startMs)
                     }
-                    if (startMs > 0L) engine.seekTo(startMs)
-                    ensureActive()  // a newer request replaced this one: load, but do not start
-                    engine.play().also { if (!it) failure = "loaded, but playback did not start (output stream)" }
+                    Source.RADIO -> openRadio(track)
+                    Source.PODCAST -> openEpisode(track, startMs)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failure = e.toString()   // e.g. a DLNA download or a revoked folder permission
-                false
+                e.toString()   // e.g. a download or a revoked folder permission
             }
             // Reaching here means no newer request cancelled this one.
             loadJob = null
-            if (!ok) {
+            if (failure != null) {
                 failCurrent(track, auto, failure)
                 return@launch
             }
@@ -1193,8 +1434,10 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     }
 
     /** Selects the current track without playing it; it loads on play(). */
-    private fun selectCurrent() {
+    private fun selectCurrent(startMs: Long = bookmarkFor(queue.current)) {
         loadJob?.cancel()
+        closeRadio()
+        EpisodeCache.retainOnly(null)
         invalidatePreload()
         if (wantPlaying) {
             // Selecting without playing ends playback: release focus and the foreground state.
@@ -1204,7 +1447,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         }
         loadedUri = null
         val track = queue.current
-        pendingStartMs = bookmarkFor(track)
+        pendingStartMs = startMs
         _position.value = PlaybackPosition(pendingStartMs, track?.durationMs ?: 0L)
         transport { engine.stop() }
         saveQueuePosition()
@@ -1233,10 +1476,17 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         ErrorLog.error("playback", "cannot play \"${track.title}\" <${track.uri}>: $reason")
         consecutiveFailures++
         loadedUri = null
-        lastError = getString(R.string.error_cannot_play, track.title)
+        if (source != Source.MUSIC) {
+            // Radio and podcasts fail when the network does: skipping on would not
+            // help, and "play" tries again from the same place.
+            rememberCurrentPosition()
+            pendingStartMs = if (source == Source.PODCAST) _position.value.positionMs else 0L
+            closeRadio()
+        }
+        lastError = getString(if (source == Source.MUSIC) R.string.error_cannot_play else R.string.error_cannot_reach, track.title)
         _messages.tryEmit(lastError!!)
         // Skip broken files during continuous playback, but never loop forever.
-        if (auto && consecutiveFailures < MAX_SKIPS && queue.advance(auto = false) >= 0) {
+        if (source == Source.MUSIC && auto && consecutiveFailures < MAX_SKIPS && queue.advance(auto = false) >= 0) {
             startCurrent(startMs = 0L, auto = true)
             return
         }
@@ -1261,7 +1511,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
                 pendingStartMs = 0L
                 loadedUri = null
                 _position.value = _position.value.copy(positionMs = 0L)
-                store.saveResumePoint(null, 0L)
+                if (source == Source.MUSIC) store.saveResumePoint(null, 0L)
                 abandonFocus()
                 publish()
                 leaveForeground(removeNotification = false)
@@ -1269,7 +1519,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
             next == wasIndex && loadedUri == finished?.uri -> {
                 transport { engine.seekTo(0L); engine.play() }
             }
-            else -> startCurrent(startMs = 0L, auto = true)
+            else -> startCurrent(startMs = if (source == Source.PODCAST) bookmarkFor(queue.current) else 0L, auto = true)
         }
     }
 
@@ -1293,7 +1543,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     }
 
     private fun maybePreload(positionMs: Long, durationMs: Long) {
-        if (preloadedUri != null || preloadJob?.isActive == true) return
+        if (source != Source.MUSIC || preloadedUri != null || preloadJob?.isActive == true) return
         if (durationMs <= 0L || durationMs - positionMs > PRELOAD_WINDOW_MS) return
         val nextIndex = queue.peekNext(auto = true)
         val track = queue.tracks.getOrNull(nextIndex) ?: return
@@ -1351,8 +1601,17 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         if (loadJob?.isActive == true) {
             loadJob?.cancel()
             pendingStartMs = _position.value.positionMs
+            // The engine may be waiting for the first bytes: give it up, "play" starts again.
+            if (source == Source.PODCAST) EpisodeCache.retainOnly(null)
         }
         transport { engine.pause() }
+        if (source == Source.RADIO) {
+            // Live: nothing to come back to. "Play" connects again.
+            closeRadio()
+            loadedUri = null
+            pendingStartMs = 0L
+            _position.value = PlaybackPosition()
+        }
         if (!keepFocus) abandonFocus()
         publish()
         // A transient loss (a call) resumes on its own when focus returns, maybe
@@ -1364,6 +1623,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         wantPlaying = false
         loadJob?.cancel()
         invalidatePreload()
+        closeRadio()
         loadedUri = null
         pendingStartMs = 0L
         transport { engine.stop() }
@@ -1386,32 +1646,47 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
                 if (loaded) {
                     val pos = engine.positionMs()
                     val dur = engine.durationMs()
+                    val now = SystemClock.elapsedRealtime()
+                    if (pos != _position.value.positionMs || engineState != AudioEngine.State.PLAYING) movedAt = now
                     _position.value = PlaybackPosition(pos, dur)
+                    setBuffering(source != Source.MUSIC && wantPlaying && now - movedAt > BUFFERING_AFTER_MS)
                     when (engineState) {
                         AudioEngine.State.PLAYING -> {
                             maybePreload(pos, dur)
                             periodicSave(pos)
                         }
-                        AudioEngine.State.ENDED -> if (wantPlaying) onTrackEnded()
+                        AudioEngine.State.ENDED -> if (wantPlaying) when (source) {
+                            Source.MUSIC -> onTrackEnded()
+                            Source.RADIO -> onRadioEnded()
+                            Source.PODCAST -> onEpisodeEnded(pos, dur)
+                        }
                         AudioEngine.State.ERROR -> if (wantPlaying) queue.current?.let { failCurrent(it, auto = true, reason = "decoder or output error while playing, at $pos ms") }
                         else -> Unit
                     }
                 }
+                if (!loaded) {
+                    movedAt = SystemClock.elapsedRealtime()
+                    setBuffering(false)
+                }
+                holdLocks()
                 delay(if (wantPlaying) 200L else 750L)
             }
         }
     }
 
+    private fun setBuffering(now: Boolean) {
+        if (now == buffering) return
+        buffering = now
+        publish()
+    }
+
+    private fun holdLocks() = locks.hold(source != Source.MUSIC && wantPlaying)
+
     private fun periodicSave(positionMs: Long) {
         val now = SystemClock.elapsedRealtime()
         if (now - lastBookmarkSave < 5_000L) return
         lastBookmarkSave = now
-        queue.current?.let { track ->
-            store.saveResumePoint(track.uri, positionMs)
-            if (settings.contentMode.remembersPosition && positionMs > MIN_BOOKMARK_MS) {
-                store.saveBookmark(track.uri, positionMs)
-            }
-        }
+        queue.current?.let { savePosition(it, positionMs) }
     }
 
     // ── State, persistence ───────────────────────────────────────────────────
@@ -1419,14 +1694,18 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     private fun restoreState() {
         settings = store.loadSettings()
         playedUris = store.playedUris()
-        val saved = store.loadQueue()
-        queue.restore(saved.tracks, saved.index, saved.shuffle, saved.order)
-        queue.repeat = settings.repeat
-        val current = queue.current
-        pendingStartMs = if (current != null && current.uri == saved.resumeUri) saved.resumePositionMs else bookmarkFor(current)
-        _position.value = PlaybackPosition(pendingStartMs, current?.durationMs ?: 0L)
-        engine.setSpeed(settings.speed.toDouble())
-        engine.setSpeedMode(settings.speedMode.id)
+        for ((from, target) in queues) {
+            val saved = store.loadQueue(from)
+            // A station of an older list may be gone.
+            val known = if (from == Source.RADIO) saved.tracks.filter { RadioStations.byTrack(it.uri) != null } else saved.tracks
+            target.restore(known, known.indexOfFirst { it.uri == saved.tracks.getOrNull(saved.index)?.uri }, saved.shuffle, saved.order)
+        }
+        music.repeat = settings.repeat
+        queues.getValue(Source.RADIO).repeat = RepeatMode.ALL
+        source = store.loadSource().takeIf { queues.getValue(it).current != null } ?: Source.MUSIC
+        pendingStartMs = resumePosition()
+        _position.value = PlaybackPosition(pendingStartMs, queue.current?.durationMs ?: 0L)
+        applySpeed()
         engine.setCrossfeed(settings.crossfeed)
         engine.setLimiter(settings.limiter)
         applyEq(settings.eq)
@@ -1435,7 +1714,14 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         updateSessionMetadata()
     }
 
-    private fun queueChanged(saveTracks: Boolean) {
+    private fun queueChanged(saveTracks: Boolean, of: Source = source) {
+        if (of != source) {   // edited while something else plays: only stored and shown
+            if (saveTracks) store.saveTracks(of, queues.getValue(of).tracks)
+            saveQueuePosition(of)
+            publish()
+            if (of == Source.MUSIC) scheduleEnrichment()
+            return
+        }
         // A queued next track that is no longer next must not play.
         val nextUri = queue.tracks.getOrNull(queue.peekNext(auto = true))?.uri
         if ((preloadedUri != null && preloadedUri != nextUri) ||
@@ -1443,36 +1729,69 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         ) {
             invalidatePreload()
         }
-        if (saveTracks) store.saveTracks(queue.tracks)
+        if (saveTracks) store.saveTracks(source, queue.tracks)
         saveQueuePosition()
         publish()
         updateSessionMetadata()
         scheduleEnrichment()
     }
 
-    private fun saveQueuePosition() = store.savePosition(queue.currentIndex, queue.shuffle, queue.playOrder())
+    private fun saveQueuePosition(of: Source = source) {
+        val saved = queues.getValue(of)
+        store.savePosition(of, saved.currentIndex, saved.shuffle, saved.playOrder())
+    }
 
     private fun saveResumePoint() {
-        val track = queue.current ?: return
-        store.saveResumePoint(track.uri, _position.value.positionMs)
+        queue.current?.let { savePosition(it, _position.value.positionMs, bookmark = source != Source.MUSIC) }
     }
 
     /** Stores bookmark/resume point of the track being left. */
     private fun rememberCurrentPosition() {
-        val track = queue.current ?: return
-        val pos = _position.value.positionMs
-        store.saveResumePoint(track.uri, pos)
-        if (settings.contentMode.remembersPosition && pos > MIN_BOOKMARK_MS) store.saveBookmark(track.uri, pos)
+        queue.current?.let { savePosition(it, _position.value.positionMs) }
+    }
+
+    private fun savePosition(track: Track, positionMs: Long, bookmark: Boolean = true) {
+        when (source) {
+            Source.MUSIC -> {
+                store.saveResumePoint(track.uri, positionMs)
+                if (bookmark && settings.contentMode.remembersPosition && positionMs > MIN_BOOKMARK_MS) store.saveBookmark(track.uri, positionMs)
+            }
+            Source.PODCAST -> {
+                val id = EpisodeUri.id(track.uri) ?: return
+                if (positionMs <= EPISODE_MIN_MS) return
+                val duration = _position.value.durationMs.takeIf { it > 0L } ?: track.durationMs
+                val progress = Progress(positionMs, duration)
+                if (podcastStore.progress.value[id] != progress) podcastStore.saveProgress(id, progress)
+            }
+            Source.RADIO -> Unit
+        }
+    }
+
+    /** Where the current track of a source just restored or switched to goes on. */
+    private fun resumePosition(): Long {
+        val current = queue.current ?: return 0L
+        if (source == Source.MUSIC) store.resumePoint()?.let { (uri, position) -> if (uri == current.uri) return position }
+        return bookmarkFor(current)
     }
 
     private fun bookmarkFor(track: Track?): Long {
-        if (track == null || !settings.contentMode.remembersPosition) return 0L
+        if (track == null) return 0L
+        if (source == Source.PODCAST) {
+            val saved = EpisodeUri.id(track.uri)?.let { podcastStore.progress.value[it] } ?: return 0L
+            val nearEnd = saved.durationMs > 0L && saved.positionMs > saved.durationMs - EPISODE_END_MS
+            return if (saved.positionMs > EPISODE_MIN_MS && !nearEnd) saved.positionMs else 0L
+        }
+        if (source == Source.RADIO || !settings.contentMode.remembersPosition) return 0L
         val pos = store.bookmark(track.uri)
         val duration = track.durationMs
         return if (pos > MIN_BOOKMARK_MS && (duration <= 0L || pos < duration - MIN_BOOKMARK_MS)) pos else 0L
     }
 
     private fun markFinished(track: Track) {
+        if (source == Source.PODCAST) {
+            EpisodeUri.id(track.uri)?.let { podcastStore.setHeard(it, true) }
+            return
+        }
         if (!settings.contentMode.remembersPosition) return
         store.clearBookmark(track.uri)
         if (track.uri !in playedUris) {
@@ -1493,7 +1812,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         val updated = queue.tracks.toMutableList()
         updated[index] = updated[index].copy(durationMs = durationMs)
         queue.restore(updated, queue.currentIndex, queue.shuffle, queue.playOrder())
-        store.saveTracks(queue.tracks)
+        store.saveTracks(source, queue.tracks)
     }
 
     private fun updateSettings(newSettings: PlayerSettings) {
@@ -1504,7 +1823,13 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
 
     private fun publish(loading: Boolean = loadJob?.isActive == true) {
         if (destroyed) return   // e.g. a cancelled job's finally block: no zombie notification or widget update
+        holdLocks()
         _state.value = PlayerState(
+            source = source,
+            speed = activeSpeed(),
+            streamTitle = streamTitle,
+            isBuffering = buffering,
+            podcastQueue = episodes.tracks,
             tracks = queue.tracks,
             currentIndex = queue.currentIndex,
             isPlaying = wantPlaying,
@@ -1526,7 +1851,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         updateSessionState()
         updateRendererStatus()
         val track = queue.current
-        PlayerWidget.update(this, track?.title, track?.artist?.ifBlank { track.folder }, wantPlaying, art?.takeIf { artUri == track?.uri })
+        PlayerWidget.update(this, track?.title, streamTitle.ifBlank { track?.artist?.ifBlank { track.folder } }, wantPlaying, art?.takeIf { artUri == track?.uri })
     }
 
     private fun engineVolume(): Double = if (muted) 0.0 else VolumeCurve.gain(settings.volume) * duckFactor * sleepFactor
@@ -1594,6 +1919,13 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
                 override fun onSkipToNext() = next()
                 override fun onSkipToPrevious() = previous()
                 override fun onSeekTo(pos: Long) = seekTo(pos)
+                override fun onRewind() = skipBy(-SKIP_BACK_MS)
+                override fun onFastForward() = skipBy(SKIP_FORWARD_MS)
+                override fun onCustomAction(action: String?, extras: Bundle?) = when (action) {
+                    ACTION_BACK -> skipBy(-SKIP_BACK_MS)
+                    ACTION_FORWARD -> skipBy(SKIP_FORWARD_MS)
+                    else -> Unit
+                }
                 override fun onSkipToQueueItem(id: Long) = playIndex(id.toInt())
                 override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) = playMediaId(mediaId)
                 override fun onPlayFromSearch(query: String?, extras: Bundle?) = playFromSearch(query)
@@ -1605,7 +1937,7 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     private fun updateSessionState() {
         if (!::session.isInitialized) return
         val playbackState = when {
-            loadJob?.isActive == true -> PlaybackStateCompat.STATE_BUFFERING
+            _state.value.isLoading || (wantPlaying && buffering) -> PlaybackStateCompat.STATE_BUFFERING
             wantPlaying -> PlaybackStateCompat.STATE_PLAYING
             queue.current != null -> PlaybackStateCompat.STATE_PAUSED
             else -> PlaybackStateCompat.STATE_NONE
@@ -1615,18 +1947,24 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
                 .setActions(
                     PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or
                         PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_STOP or
-                        PlaybackStateCompat.ACTION_SEEK_TO or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                        PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                        (if (source == Source.RADIO) 0L else PlaybackStateCompat.ACTION_SEEK_TO) or
+                        (if (source == Source.PODCAST) PlaybackStateCompat.ACTION_REWIND or PlaybackStateCompat.ACTION_FAST_FORWARD else 0L) or
                         PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SKIP_TO_QUEUE_ITEM or
                         PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH,
                 )
                 .setState(
                     if (lastError != null && !wantPlaying) PlaybackStateCompat.STATE_ERROR else playbackState,
                     _position.value.positionMs,
-                    if (wantPlaying) settings.speed else 0f,
+                    if (wantPlaying && !buffering) activeSpeed() else 0f,
                     SystemClock.elapsedRealtime(),
                 )
                 .setActiveQueueItemId(queue.currentIndex.toLong())
                 .apply {
+                    if (source == Source.PODCAST) {
+                        addCustomAction(ACTION_BACK, getString(R.string.skip_back), R.drawable.ic_rewind)
+                        addCustomAction(ACTION_FORWARD, getString(R.string.skip_forward), R.drawable.ic_forward)
+                    }
                     lastError?.let { setErrorMessage(PlaybackStateCompat.ERROR_CODE_UNKNOWN_ERROR, it) }
                 }
                 .build(),
@@ -1636,19 +1974,22 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     private fun updateSessionMetadata() {
         if (!::session.isInitialized) return
         val track = queue.current
-        val artist = track?.artist?.ifBlank { null } ?: track?.folder.orEmpty()
+        // Radio: the song is the title and the station the artist, once the station names a song.
+        val title = streamTitle.ifBlank { track?.title.orEmpty() }
+        val artist = if (streamTitle.isNotBlank()) track?.title.orEmpty() else track?.artist?.ifBlank { null } ?: track?.folder.orEmpty()
+        val duration = if (source == Source.RADIO) -1L else _position.value.durationMs.coerceAtLeast(track?.durationMs ?: 0L)
         session.setMetadata(
             MediaMetadataCompat.Builder()
-                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, track?.title.orEmpty())
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
                 .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, track?.album.orEmpty())
-                .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, track?.title.orEmpty())
+                .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, title)
                 .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, artist)
-                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, _position.value.durationMs.coerceAtLeast(track?.durationMs ?: 0L))
+                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
                 .apply {
                     if (track != null && art != null && artUri == track.uri) {
                         putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, art)
-                        putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, CoverProvider.uri(this@PlaybackService, track.uri).toString())
+                        if (CoverArt.isLocal(track.uri)) putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, CoverProvider.uri(this@PlaybackService, track.uri).toString())
                     }
                 }
                 .build(),
@@ -1661,17 +2002,20 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
     private fun loadArt(track: Track?) {
         val uri = track?.uri
         if (uri == artUri) return   // loaded, loading, or known to have none
-        if (uri == null || !CoverArt.isLocal(uri)) {
+        val web = track?.artUrl.orEmpty()
+        artJob?.cancel()
+        if (uri == null || (web.isEmpty() && !CoverArt.isLocal(uri))) {
             art = null
             artUri = uri
             return
         }
-        artJob?.cancel()
         artUri = uri
         art = null
-        CoverProvider.allow(uri)
+        if (web.isEmpty()) CoverProvider.allow(uri)
         artJob = scope.launch {
-            val bitmap = runCatching { CoverArt.load(this@PlaybackService, uri, 512) }.getOrNull()
+            val bitmap = runCatching {
+                if (web.isEmpty()) CoverArt.load(this@PlaybackService, uri, 512) else RemoteArt.load(this@PlaybackService, web, 512)
+            }.getOrNull()
             if (artUri != uri) return@launch
             art = bitmap
             artJob = null
@@ -1702,8 +2046,9 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         val track = queue.current
         val stopIntent = MediaButtonReceiver.buildMediaButtonPendingIntent(this, PlaybackStateCompat.ACTION_STOP)
         val format = engine.format()
+        val podcast = source == Source.PODCAST
         val subtitle = listOfNotNull(
-            (track?.artist?.ifBlank { null } ?: track?.folder)?.takeIf { it.isNotBlank() },
+            streamTitle.ifBlank { track?.artist?.ifBlank { null } ?: track?.folder }?.takeIf { it.isNotBlank() },
             format?.let { FormatText.short(it) },
         ).joinToString("  ·  ")
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -1718,8 +2063,11 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
             .setShowWhen(false)
             .setOngoing(wantPlaying)
             .addAction(
-                R.drawable.ic_skip_previous, getString(R.string.action_previous),
-                MediaButtonReceiver.buildMediaButtonPendingIntent(this, PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS),
+                if (podcast) R.drawable.ic_rewind else R.drawable.ic_skip_previous,
+                getString(if (podcast) R.string.skip_back else R.string.action_previous),
+                MediaButtonReceiver.buildMediaButtonPendingIntent(
+                    this, if (podcast) PlaybackStateCompat.ACTION_REWIND else PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS,
+                ),
             )
             .addAction(
                 if (wantPlaying) R.drawable.ic_pause else R.drawable.ic_play,
@@ -1727,8 +2075,11 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
                 MediaButtonReceiver.buildMediaButtonPendingIntent(this, PlaybackStateCompat.ACTION_PLAY_PAUSE),
             )
             .addAction(
-                R.drawable.ic_skip_next, getString(R.string.action_next),
-                MediaButtonReceiver.buildMediaButtonPendingIntent(this, PlaybackStateCompat.ACTION_SKIP_TO_NEXT),
+                if (podcast) R.drawable.ic_forward else R.drawable.ic_skip_next,
+                getString(if (podcast) R.string.skip_forward else R.string.action_next),
+                MediaButtonReceiver.buildMediaButtonPendingIntent(
+                    this, if (podcast) PlaybackStateCompat.ACTION_FAST_FORWARD else PlaybackStateCompat.ACTION_SKIP_TO_NEXT,
+                ),
             )
             .setStyle(
                 MediaStyle()
@@ -1816,6 +2167,17 @@ class PlaybackService : MediaBrowserServiceCompat(), PlayerCommands {
         private const val VOLUME_SAVE_DELAY_MS = 500L
         private const val IDLE_STOP_MS = 10 * 60_000L
         private const val MAX_SKIPS = 5
+        private const val RADIO_SETTLE_MS = 250L
+        private const val RADIO_REOPEN_MS = 10_000L
+        /** The position stands still this long: the network does not keep up. */
+        private const val BUFFERING_AFTER_MS = 900L
+        /** An episode is resumed from here on, and counts as heard this close to its end. */
+        private const val EPISODE_MIN_MS = 5_000L
+        private const val EPISODE_END_MS = 15_000L
+        const val SKIP_BACK_MS = 15_000L
+        const val SKIP_FORWARD_MS = 30_000L
+        private const val ACTION_BACK = "com.aiproject.musicplayer.BACK_15"
+        private const val ACTION_FORWARD = "com.aiproject.musicplayer.FORWARD_30"
 
         /** Hosts allowed to read the library (they can always control playback). */
         private val TRUSTED_BROWSERS = setOf(

@@ -8,6 +8,8 @@
 
     <string name="tab_player">Player</string>
     <string name="tab_library">Library</string>
+    <string name="tab_radio">Radio</string>
+    <string name="tab_podcasts">Podcasts</string>
     <string name="tab_sound">Sound</string>
     <string name="tab_settings">Settings</string>
 
@@ -141,6 +143,7 @@
     <string name="about_text">Native C++ playback engine with 64-bit DSP, gapless playback, DSD-to-PCM conversion and an Oboe output stage. Free and open source.</string>
 
     <string name="error_cannot_play">Cannot play %1$s</string>
+    <string name="error_cannot_reach">%1$s cannot be played right now. Check the connection and try again.</string>
     <string name="error_audio_focus">Another app is holding audio focus</string>
     <string name="folder_access_temporary">%1$s: this storage only allows access until the app restarts; add it again afterwards</string>
     <string name="playlist_error">The playlist could not be saved or read</string>
@@ -200,4 +203,72 @@
     <string name="share_error_log">Share error log</string>
     <string name="share_error_log_hint">Crashes, tracks that would not play and output problems are written to a log on the phone. Nothing is sent unless you share it.</string>
     <string name="error_log_empty">No errors logged</string>
+    <!-- Radio -->
+    <string name="stations">Stations</string>
+    <string name="live">Live</string>
+    <string name="connecting">Connecting</string>
+    <string name="buffering">Buffering</string>
+    <string name="radio_all">All</string>
+    <string name="radio_favourites">Favourites</string>
+    <string name="radio_chill">Chill</string>
+    <string name="radio_house">House &amp; Trance</string>
+    <string name="radio_bass">Bass &amp; Glitch</string>
+    <string name="radio_eclectic">Eclectic</string>
+    <string name="radio_world">Worldwide</string>
+    <string name="radio_no_favourites_title">No favourites yet</string>
+    <string name="radio_no_favourites_text">Tap the heart next to a station to keep it here.</string>
+    <string name="radio_hint">Independent stations without ads, straight from their own servers. About 60 MB an hour.</string>
+    <string name="favourite_add">Add %1$s to favourites</string>
+    <string name="favourite_remove">Remove %1$s from favourites</string>
+    <string name="back_to_music">Back to music</string>
+    <string name="speed_radio_hint">Radio is live and always plays at 1.00×.</string>
+    <string name="speed_podcast_hint">This is the podcast speed, always with the speech profile. Music keeps its own.</string>
+    <!-- Podcasts -->
+    <string name="podcast_shows">Shows</string>
+    <string name="podcast_search">Search</string>
+    <string name="podcast_offline">Offline</string>
+    <string name="podcast_queue">Podcast queue</string>
+    <string name="podcast_queue_empty">Open an episode and choose “Add to queue”. The episodes play one after another.</string>
+    <string name="find_podcasts">Find podcasts</string>
+    <string name="podcast_search_hint">Podcasts and episodes</string>
+    <string name="podcast_search_shows">Podcasts</string>
+    <string name="podcast_search_episodes">Episodes</string>
+    <string name="podcast_search_note">The search uses Apple\'s podcast directory. Only your search words are sent, no account.</string>
+    <string name="podcast_nothing_found">Nothing found</string>
+    <string name="podcast_no_answer">The podcast directory did not answer. Check the connection.</string>
+    <string name="podcast_no_shows_title">No subscriptions yet</string>
+    <string name="podcast_no_shows_text">Search for a podcast and subscribe: its new episodes appear here.</string>
+    <string name="podcast_latest">Latest episodes</string>
+    <string name="podcast_new">New</string>
+    <string name="podcast_no_downloads_title">No downloads</string>
+    <string name="podcast_no_downloads_text">Downloaded episodes play without a connection and stay until you delete them.</string>
+    <string name="subscribe">Subscribe</string>
+    <string name="subscribed">Subscribed</string>
+    <string name="search_episodes">Search in this podcast</string>
+    <string name="episode_queue">Add to queue</string>
+    <string name="episode_queued">Added to the podcast queue</string>
+    <string name="episode_already_queued">Already in the podcast queue</string>
+    <string name="episode_download">Download</string>
+    <string name="episode_downloading">Downloading</string>
+    <string name="episode_cancel_download">Cancel the download of %1$s</string>
+    <string name="episode_delete_download">Delete file</string>
+    <string name="episode_retry">Retry</string>
+    <string name="episode_download_failed">Download failed: %1$s</string>
+    <string name="episode_heard">Heard</string>
+    <string name="episode_mark_heard">Mark heard</string>
+    <string name="episode_mark_unheard">Mark unheard</string>
+    <string name="episode_left">%1$s left</string>
+    <string name="episode_play">Play %1$s</string>
+    <string name="episode_details">Details</string>
+    <string name="move_up">Move up: %1$s</string>
+    <string name="move_down">Move down: %1$s</string>
+    <string name="refresh">Refresh</string>
+    <plurals name="episode_count">
+        <item quantity="one">%d episode</item>
+        <item quantity="other">%d episodes</item>
+    </plurals>
+    <string name="skip_back">Back 15 seconds</string>
+    <string name="skip_forward">Forward 30 seconds</string>
+    <string name="podcast_downloads_channel">Podcast downloads</string>
+    <string name="podcast_downloading">Downloading podcasts</string>
 </resources>

@@ -5,12 +5,22 @@ import com.aiproject.musicplayer.library.LibraryIndex
 
 /** Everything the UI renders, published by PlaybackService as a StateFlow. */
 data class PlayerState(
+    /** Where [tracks] (the queue being played) comes from. */
+    val source: Source = Source.MUSIC,
     val tracks: List<Track> = emptyList(),
     val currentIndex: Int = -1,
     val isPlaying: Boolean = false,
     val isLoading: Boolean = false,
     val shuffle: Boolean = false,
     val settings: PlayerSettings = PlayerSettings(),
+    /** Speed of the current source: podcasts have their own, radio is always 1x. */
+    val speed: Float = settings.speed,
+    /** Radio: what the station says it is playing, "" when it does not. */
+    val streamTitle: String = "",
+    /** Playing, but waiting for the network. */
+    val isBuffering: Boolean = false,
+    /** The podcast queue, also while something else plays. */
+    val podcastQueue: List<Track> = emptyList(),
     val format: StreamFormat? = null,
     /** Where the audio goes (bit-perfect, direct but processed, or the system mixer); null when idle. */
     val signalPath: SignalPath? = null,
