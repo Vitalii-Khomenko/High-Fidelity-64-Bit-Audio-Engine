@@ -65,7 +65,7 @@ Jetpack Compose.
 
 ## Скачать
 
-Подписанные APK лежат на странице [Releases](https://github.com/Vitalii-Khomenko/High-Fidelity-64-Bit-Audio-Engine/releases): новая версия и предыдущая.
+Новая подписанная версия (APK) лежит на странице [Releases](https://github.com/Vitalii-Khomenko/High-Fidelity-64-Bit-Audio-Engine/releases).
 
 ## Сборка
 

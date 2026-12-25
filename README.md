@@ -63,7 +63,7 @@ square shapes, hairline rules and pixel glyphs.
 
 ## Download
 
-Signed APKs are on the [Releases](https://github.com/Vitalii-Khomenko/High-Fidelity-64-Bit-Audio-Engine/releases) page: the newest version and the one before it.
+The newest signed APK is on the [Releases](https://github.com/Vitalii-Khomenko/High-Fidelity-64-Bit-Audio-Engine/releases) page.
 
 ## Build
 
